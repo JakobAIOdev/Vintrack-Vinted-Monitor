@@ -526,8 +526,10 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 	}
 	interval := monitorQueryInterval(m, time.Now())
 	maxConsecutiveErrors := getEnvInt("MAX_CONSECUTIVE_ERRORS", 20)
+	minFailingDuration := time.Duration(getEnvInt("AUTO_STOP_MIN_FAILING_MINUTES", 60)) * time.Minute
 	timeoutDuration := catalogTimeoutForProxySource(proxySource)
 	consecutiveErrors := 0
+	var failingSince time.Time
 	checks := 0
 	queryBaselines := make([]catalogBaseline, len(monitorQueries))
 	var initializedQueries, resumeQueries []bool
@@ -637,6 +639,7 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 				pool = e.GetOrCreatePool(pm, domain, proxyKey, trafficRecorder, proxySource)
 				pool.Reconcile(e.freePoolSize)
 				consecutiveErrors = 0
+				failingSince = time.Time{}
 				log.Printf("[%d] free proxy pool published %d mature proxies", m.ID, pm.Count())
 			}
 		}
@@ -838,6 +841,9 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 				Region:       m.Region,
 			})
 			consecutiveErrors++
+			if consecutiveErrors == 1 {
+				failingSince = time.Now()
+			}
 			totalErrors++
 			if consecutiveErrors%5 == 0 {
 				setRuntimeState("degraded")
@@ -851,18 +857,19 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 					)
 				}
 			}
-			if shouldAutoStopMonitor(proxySource, consecutiveErrors, maxConsecutiveErrors) {
-				log.Printf("[%d] ❌ auto-stopping: %d consecutive errors", m.ID, consecutiveErrors)
+			failingFor := time.Since(failingSince)
+			if shouldAutoStopMonitor(proxySource, consecutiveErrors, maxConsecutiveErrors, failingFor, minFailingDuration) {
+				log.Printf("[%d] ❌ auto-stopping: %d consecutive errors over %s", m.ID, consecutiveErrors, failingFor.Round(time.Second))
 				e.db.SetMonitorStatus(m.ID, "error")
 				e.db.RecordMonitorEvent(model.MonitorEvent{
 					MonitorID: m.ID,
 					EventType: "auto_stopped",
 					Severity:  "error",
-					Message:   fmt.Sprintf("Monitor auto-stopped after %d consecutive fetch errors", consecutiveErrors),
+					Message:   fmt.Sprintf("Monitor auto-stopped after %d consecutive fetch errors over %s", consecutiveErrors, failingFor.Round(time.Second)),
 				})
 				e.enqueueStatusNotification(
 					m, "monitor_auto_stopped", "Monitor auto-stopped",
-					fmt.Sprintf("Monitor %s was stopped after %d consecutive fetch errors.", m.Name, consecutiveErrors),
+					fmt.Sprintf("Monitor %s was stopped after %d consecutive fetch errors over %s.", m.Name, consecutiveErrors, failingFor.Round(time.Second)),
 					fmt.Sprintf("%d", consecutiveErrors),
 				)
 				return
@@ -879,6 +886,7 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 		}
 
 		consecutiveErrors = 0
+		failingSince = time.Time{}
 		lastSuccessAt = time.Now().UTC()
 		resumedRunning := runtimeState != "running"
 		setRuntimeState("running")
@@ -1036,8 +1044,8 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 	}
 }
 
-func shouldAutoStopMonitor(proxySource string, consecutiveErrors int, maximum int) bool {
-	return proxySource != "free" && maximum > 0 && consecutiveErrors >= maximum
+func shouldAutoStopMonitor(proxySource string, consecutiveErrors int, maximum int, failingFor time.Duration, minFailing time.Duration) bool {
+	return proxySource != "free" && maximum > 0 && consecutiveErrors >= maximum && failingFor >= minFailing
 }
 
 func catalogTimeoutForProxySource(proxySource string) time.Duration {
