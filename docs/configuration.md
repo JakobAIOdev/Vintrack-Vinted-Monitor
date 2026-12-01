@@ -385,6 +385,8 @@ Deployment-bound worker settings (discovery, enrichment and latency switches are
 | Variable | Default | Description |
 | --- | ---: | --- |
 | `VINTED_FETCH_MODE` | `live` | Use `mock` only for development |
+| `MAX_CONSECUTIVE_ERRORS` | `20` | Consecutive failed catalog checks required for auto-stop; `0` disables auto-stop |
+| `AUTO_STOP_MIN_FAILING_MINUTES` | `60` | Minimum continuous failure duration before auto-stop; `0` restores count-only behavior |
 | `CLIENT_POOL_SIZE` | `5` | Dedicated catalog client pool |
 | `FREE_PROXY_CLIENT_POOL_SIZE` | `50` | Regional free-proxy sessions shared by monitors |
 | `TLS_PROFILE` | `chrome_146` | TLS client profile |
@@ -392,6 +394,13 @@ Deployment-bound worker settings (discovery, enrichment and latency switches are
 | `CATALOG_HEDGE_DELAY_MS` | `250` | Delay before a secondary attempt |
 | `FREE_PROXY_CATALOG_HEDGE_DELAY_MS` | `900` | Less aggressive hedge delay for public proxies |
 | `CATALOG_MAX_ATTEMPTS` | `5` | Bounded request attempts |
+
+Server and custom-proxy monitors auto-stop only when both the error-count and
+failure-duration limits are reached. A successful catalog check resets the
+failure count and timer. Free-proxy monitors remain active while their shared
+pool recovers and are exempt from auto-stop. Auto-stopped monitors must be
+restarted manually; this setting does not add automatic retries after a stop.
+The failure count and timer restart when a monitor's worker task restarts.
 
 Change concurrency only after observing database, Redis, proxy, and upstream
 behavior. More workers do not automatically improve useful throughput.
