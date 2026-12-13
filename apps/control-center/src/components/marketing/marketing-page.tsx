@@ -13,28 +13,8 @@ import {
     Server,
     Timer,
 } from "lucide-react";
-import Link from "next/link";
-import type { ComponentProps, ReactNode } from "react";
-
-function ActionLink({
-    href,
-    children,
-    ...props
-}: { href: string; children: ReactNode } & Omit<ComponentProps<"a">, "href">) {
-    if (href.startsWith("http")) {
-        return (
-            <a href={href} target="_blank" rel="noreferrer" {...props}>
-                {children}
-            </a>
-        );
-    }
-
-    return (
-        <Link href={href} {...props}>
-            {children}
-        </Link>
-    );
-}
+import { ActionLink } from "./marketing-shell";
+import type { ReactNode } from "react";
 
 export function MarketingPageHero({
     kicker,

@@ -398,7 +398,7 @@ select:not([multiple]):not([size]) {
 }
 
 .github-star-action .github-star-icon {
-    fill: transparent;
+    fill: #fbbf24;
     transition:
         transform 260ms var(--ease-ui),
         fill 180ms ease;
@@ -420,7 +420,7 @@ select:not([multiple]):not([size]) {
 
     .github-star-action:is(:hover, :focus-visible) .github-star-icon {
         transform: rotate(-12deg) scale(1.12);
-        fill: color-mix(in oklab, currentColor 18%, transparent);
+        fill: currentColor;
     }
 }
 
@@ -813,11 +813,12 @@ select:not([multiple]):not([size]) {
     }
 }
 
-.listing-list .listing-card {
+.listing-list :is(.listing-card, .listing-skeleton) {
     display: grid;
     grid-template-columns: min(32%, 10rem) minmax(0, 1fr);
 }
-.listing-list .listing-media {
+.listing-list :is(.listing-media, .listing-skeleton > .ui-skeleton) {
+    max-height: none;
     aspect-ratio: auto;
 }
 .listing-list .listing-photo {
@@ -834,27 +835,34 @@ select:not([multiple]):not([size]) {
     bottom: 2.5rem;
     left: 0.5rem;
 }
-.listing-list :is(.listing-links, .listing-actions) {
+
+.listing-actions {
+    container-type: inline-size;
+}
+@container (width < 15rem) {
+    .listing-actions button span {
+        display: none;
+    }
+}
+.listing-list .listing-actions {
     grid-column: 1 / -1;
 }
 @media (min-width: 48rem) {
-    .listing-list .listing-card {
-        grid-template-columns: 10rem minmax(0, 1fr) 13rem;
+    .listing-list .listing-card:has(.listing-actions) {
+        grid-template-columns: 10rem minmax(0, 1fr) 8rem;
     }
-    .listing-list :is(.listing-media, .listing-info) {
-        grid-row: 1 / 3;
-    }
-    .listing-list :is(.listing-links, .listing-actions) {
+    .listing-list .listing-actions {
         grid-column: 3;
-        align-items: center;
+        flex-direction: column;
+        container-type: normal;
+        align-items: stretch;
         border-left: 1px solid var(--border);
-        padding: 0.75rem;
-    }
-    .listing-list .listing-links {
         border-top: 0;
-        background: transparent;
+        padding: 0.25rem;
     }
-    .listing-list .listing-links a {
-        background: var(--muted);
+    .listing-list .listing-actions button {
+        justify-content: flex-start;
+        padding-left: 1rem;
+        gap: 0.5rem;
     }
 }

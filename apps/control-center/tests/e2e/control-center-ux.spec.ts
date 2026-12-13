@@ -76,10 +76,17 @@ test("opens monitor sections from shortcuts and reveals invalid required fields"
     await expect(page.locator("#monitor-filters")).toHaveCount(1);
     await expect(page.locator("#monitor-filters")).toHaveAttribute("open", "");
     await expect(page.locator("#monitor-filters > summary")).toBeFocused();
+    const current = shortcuts.locator('[aria-current="location"]');
+    await expect(current).toContainText("Filters");
+    await expect(current).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await expect(current).toContainText("Basics");
     await shortcuts.getByRole("link", { name: "Preview", exact: true }).click();
     await expect(
         page.getByRole("button", { name: "Copy preview URL" }),
     ).toBeVisible();
+    await expect(current).toContainText("Preview");
+    await expect(current).toBeInViewport();
     await page.locator("#monitor-basics > summary").click();
     await expect(page.locator("#monitor-basics")).not.toHaveAttribute(
         "open",
@@ -551,6 +558,13 @@ test("returns dashboard edits to the dashboard and detail edits to the monitor",
         .click();
     await expect(page).toHaveURL(/\/dashboard$/);
     await page.goto("/monitors/990701/edit");
+    const nav = page.getByRole("navigation", {
+        name: "Monitor setup sections",
+    });
+    await nav.getByRole("link", { name: "Notifications" }).click();
+    await expect(nav.locator('[aria-current="location"]')).toContainText(
+        "Notifications",
+    );
     await page
         .getByRole("link", { name: "Back to monitor", exact: true })
         .click();
@@ -804,4 +818,32 @@ test("restores the compact topbar, original palette and working light mode toggl
     await expect(page.locator("html")).not.toHaveClass(/dark/);
     await theme.click();
     await expect(page.locator("html")).toHaveClass(/dark/);
+});
+
+test("keeps dashboard settings stable across tabs and defers the seller list", async ({
+    page,
+}) => {
+    let requests = 0;
+    await page.route("**/api/seller-bans", (route) => {
+        requests++;
+        return route.fulfill({ json: [] });
+    });
+    await openMonitors(page);
+    const settings = page.getByRole("dialog", { name: "Dashboard settings" });
+    await expect(page.getByTestId("monitor-card").first()).toBeVisible();
+    expect(requests).toBe(0);
+    await page.getByRole("button", { name: "Dashboard settings" }).click();
+    await expect(settings).toBeVisible();
+    const size = () =>
+        settings.evaluate((element) => [
+            element.clientWidth,
+            element.clientHeight,
+        ]);
+    const initial = await size();
+    for (const name of ["Telegram", "Banned sellers", "Alerts"]) {
+        await settings.getByRole("tab", { name, exact: true }).click();
+        await expect(settings.getByRole("tabpanel", { name })).toBeVisible();
+        expect(await size()).toEqual(initial);
+    }
+    expect(requests).toBe(1);
 });

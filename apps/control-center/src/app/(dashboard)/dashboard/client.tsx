@@ -122,7 +122,7 @@ import {
 } from "@/components/maintenance/create-monitor-link";
 import { FreePoolLimitDialog } from "@/components/free-pool-limit-dialog";
 import type { MonitorActivationBlock } from "@/lib/monitor-limits";
-import { type MonitorHealth } from "@/components/monitors/proxy-health";
+import { MonitorHealthProvider } from "@/components/monitors/proxy-health";
 
 export type Monitor = {
     id: number;
@@ -394,9 +394,6 @@ export function DashboardClient({
     const [removingSellerId, setRemovingSellerId] = useState<string | null>(
         null,
     );
-    const [healthMap, setHealthMap] = useState<Record<number, MonitorHealth>>(
-        {},
-    );
     const [isDedupePending, startDedupeTransition] = useTransition();
     const [isTelegramStylePending, startTelegramStyleTransition] =
         useTransition();
@@ -409,8 +406,14 @@ export function DashboardClient({
         new Date(initialNow).getTime(),
     );
     const hasDemoMonitors = useMemo(
-        () => monitors.some((monitor) => monitor.demo_expires_at),
-        [monitors],
+        () =>
+            monitors.some(
+                (monitor) =>
+                    monitor.demo_expires_at &&
+                    (monitor.status === "active" ||
+                        new Date(monitor.demo_expires_at).getTime() > demoNow),
+            ),
+        [monitors, demoNow],
     );
 
     useEffect(() => {
@@ -526,26 +529,8 @@ export function DashboardClient({
         }
     };
 
-    const fetchHealth = useCallback(async () => {
-        try {
-            const res = await fetch("/api/monitors/health");
-            if (res.ok) {
-                const data = await res.json();
-                setHealthMap(data);
-            }
-        } catch {}
-    }, []);
-
     useEffect(() => {
-        const timeout = window.setTimeout(fetchHealth, 0);
-        const interval = setInterval(fetchHealth, 10_000);
-        return () => {
-            window.clearTimeout(timeout);
-            clearInterval(interval);
-        };
-    }, [fetchHealth]);
-
-    useEffect(() => {
+        if (!isSettingsOpen) return;
         let cancelled = false;
         setIsSellerBansLoading(true);
         fetch("/api/seller-bans", { cache: "no-store" })
@@ -568,7 +553,7 @@ export function DashboardClient({
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [isSettingsOpen]);
 
     useEffect(() => {
         if (!isWebhookOpen && !isSettingsOpen) return;
@@ -644,11 +629,14 @@ export function DashboardClient({
             .toLocaleLowerCase()
             .split(/\s+/)
             .filter(Boolean);
+        if (!searchTerms.length && monitorScope === "all")
+            return sortedMonitors;
         return sortedMonitors.filter((monitor) => {
             if (monitorScope === "active" && monitor.status !== "active")
                 return false;
             if (monitorScope === "paused" && monitor.status === "active")
                 return false;
+            if (!searchTerms.length) return true;
             const searchable = [
                 monitor.name,
                 monitor.query,
@@ -660,8 +648,9 @@ export function DashboardClient({
             return searchTerms.every((term) => searchable.includes(term));
         });
     }, [sortedMonitors, monitorSearch, monitorScope]);
-    const visibleMonitorIds = new Set(
-        visibleMonitors.map((monitor) => monitor.id),
+    const visibleMonitorIds = useMemo(
+        () => new Set(visibleMonitors.map((monitor) => monitor.id)),
+        [visibleMonitors],
     );
     const hiddenSelectedCount = selectedMonitorIds.filter(
         (id) => !visibleMonitorIds.has(id),
@@ -1294,9 +1283,19 @@ export function DashboardClient({
         </div>
     );
 
-    const activeCount = monitors.filter((m) => m.status === "active").length;
-    const pausedCount = monitors.filter((m) => m.status !== "active").length;
-    const totalItems = monitors.reduce((sum, m) => sum + m._count.items, 0);
+    const { activeCount, ownProxyCount, totalItems } = useMemo(() => {
+        let activeCount = 0;
+        let ownProxyCount = 0;
+        let totalItems = 0;
+        for (const monitor of monitors) {
+            totalItems += monitor._count.items;
+            if (monitor.status !== "active") continue;
+            activeCount++;
+            if (monitor.proxy_source === "group") ownProxyCount++;
+        }
+        return { activeCount, ownProxyCount, totalItems };
+    }, [monitors]);
+    const pausedCount = monitors.length - activeCount;
 
     return (
         <div className="space-y-4">
@@ -1425,11 +1424,7 @@ export function DashboardClient({
                     <OwnProxyUsageSummary
                         appearance="inline"
                         usage={{
-                            activeCount: monitors.filter(
-                                (monitor) =>
-                                    monitor.status === "active" &&
-                                    monitor.proxy_source === "group",
-                            ).length,
+                            activeCount: ownProxyCount,
                             activeLimit: ownProxyActiveLimit,
                         }}
                     />
@@ -1612,7 +1607,7 @@ export function DashboardClient({
                     </Button>
                 </div>
             ) : (
-                <div className="space-y-4">
+                <MonitorHealthProvider enabled={activeCount > 0}>
                     <div className="grid auto-rows-fr grid-cols-1 gap-4 min-[1380px]:grid-cols-3 md:grid-cols-2">
                         {visibleMonitors.map((m) => (
                             <Card
@@ -1642,6 +1637,7 @@ export function DashboardClient({
                                                 title={m.name}
                                             >
                                                 <Link
+                                                    prefetch={false}
                                                     href={`/monitors/${m.id}`}
                                                     className="underline-offset-4 hover:underline"
                                                 >
@@ -1991,7 +1987,7 @@ export function DashboardClient({
                                                 <MonitorCardStatus
                                                     name={m.name}
                                                     status={m.status}
-                                                    health={healthMap[m.id]}
+                                                    monitorId={m.id}
                                                     pendingAction={monitorRunActions.get(
                                                         m.id,
                                                     )}
@@ -2005,7 +2001,10 @@ export function DashboardClient({
                                             size="sm"
                                             className="ui-icon-shift text-muted-foreground hover:text-foreground h-auto min-h-8 gap-1 px-3 text-xs font-medium"
                                         >
-                                            <Link href={`/monitors/${m.id}`}>
+                                            <Link
+                                                prefetch={false}
+                                                href={`/monitors/${m.id}`}
+                                            >
                                                 View monitor
                                                 <ArrowRight className="h-3 w-3" />
                                             </Link>
@@ -2015,7 +2014,7 @@ export function DashboardClient({
                             </Card>
                         ))}
                     </div>
-                </div>
+                </MonitorHealthProvider>
             )}
 
             <Dialog
@@ -2484,7 +2483,7 @@ export function DashboardClient({
             />
 
             <Dialog open={isSettingsOpen} onOpenChange={setIsSettingsOpen}>
-                <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+                <DialogContent className="h-[min(41rem,calc(100dvh-2rem))] grid-rows-[auto_minmax(0,1fr)_auto] overflow-y-auto max-sm:p-4 sm:h-[min(34rem,calc(100dvh-2rem))] sm:max-w-2xl [@media(max-height:400px)]:block [@media(max-height:400px)]:space-y-4">
                     <DialogHeader>
                         <DialogTitle>Dashboard settings</DialogTitle>
                         <DialogDescription>
@@ -2493,10 +2492,13 @@ export function DashboardClient({
                         </DialogDescription>
                     </DialogHeader>
 
-                    <Tabs.Root defaultValue="alerts" className="min-w-0">
+                    <Tabs.Root
+                        defaultValue="alerts"
+                        className="flex min-h-0 min-w-0 flex-col [&_[role=tabpanel]]:min-h-0 [&_[role=tabpanel]]:overflow-y-auto [&_[role=tabpanel]]:overscroll-contain [&_[role=tabpanel]]:px-1 [&_[role=tabpanel]]:py-1"
+                    >
                         <Tabs.List
                             aria-label="Dashboard settings categories"
-                            className="bg-muted mb-4 flex flex-wrap gap-1 rounded-xl p-1"
+                            className="bg-muted mb-3 flex shrink-0 flex-wrap gap-1 rounded-xl p-1"
                         >
                             {(
                                 [
@@ -2508,7 +2510,7 @@ export function DashboardClient({
                                 <Tabs.Trigger
                                     key={value}
                                     value={value}
-                                    className="data-[state=active]:bg-card text-muted-foreground data-[state=active]:text-foreground flex min-h-9 flex-auto items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium data-[state=active]:shadow-sm"
+                                    className="data-[state=active]:bg-card text-muted-foreground data-[state=active]:text-foreground flex min-h-9 flex-auto items-center justify-center gap-1.5 rounded-lg px-1 text-xs font-medium data-[state=active]:shadow-sm sm:px-2"
                                 >
                                     <Icon className="hidden size-4 sm:block" />
                                     {label}
@@ -2653,7 +2655,7 @@ export function DashboardClient({
                                     </div>
                                 </div>
 
-                                <div className="max-h-80 overflow-y-auto">
+                                <div>
                                     {isSellerBansLoading ? (
                                         <div className="p-3">
                                             <div className="bg-muted h-12 animate-pulse rounded-md" />

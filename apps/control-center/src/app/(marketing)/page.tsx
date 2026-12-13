@@ -1,4 +1,5 @@
 import { auth } from "@/auth";
+import { DashboardPreview } from "@/components/marketing/dashboard-preview";
 import { ListingPreview } from "@/components/marketing/listing-preview";
 import { MarketingCta } from "@/components/marketing/marketing-shell";
 import { Button } from "@/components/ui/button";
@@ -650,6 +651,28 @@ export default async function Home() {
                         </p>
                     </div>
                     <ListingPreview />
+                </div>
+            </section>
+
+            <section
+                aria-labelledby="dashboard-preview"
+                className="border-b px-4 py-12 sm:px-6 sm:py-16"
+            >
+                <div className="mx-auto max-w-6xl">
+                    <div className="mb-7 text-center">
+                        <p className="eyebrow">Interactive preview</p>
+                        <h2
+                            id="dashboard-preview"
+                            className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl"
+                        >
+                            Your searches at a glance
+                        </h2>
+                        <p className="text-muted-foreground mt-3 text-sm">
+                            Pause a sample monitor or open the live feed to see
+                            its latest matches.
+                        </p>
+                    </div>
+                    <DashboardPreview />
                 </div>
             </section>
 

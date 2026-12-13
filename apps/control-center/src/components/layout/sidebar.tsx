@@ -168,8 +168,8 @@ export function Sidebar({ user, isOpen, onClose, features }: SidebarProps) {
         <>
             <div className="border-sidebar-border/80 flex h-12 shrink-0 items-center justify-between border-b px-5">
                 <Link href="/dashboard" className="flex items-center gap-2">
-                    <LogoMark className="size-7" />
-                    <span className="text-[17px] font-semibold tracking-tight">
+                    <LogoMark className="bg-sidebar-primary text-sidebar-primary-foreground size-7 rounded-lg font-bold" />
+                    <span className="text-[15px] font-semibold tracking-tight">
                         Vintrack
                     </span>
                 </Link>
@@ -263,7 +263,7 @@ export function Sidebar({ user, isOpen, onClose, features }: SidebarProps) {
                         },
                         {
                             label: "Star on GitHub",
-                            title: "GitHub",
+                            title: "Star GitHub",
                             icon: Star,
                             href: "https://github.com/JakobAIOdev/Vintrack-Vinted-Monitor",
                         },
@@ -281,9 +281,19 @@ export function Sidebar({ user, isOpen, onClose, features }: SidebarProps) {
                             rel="noopener noreferrer"
                             aria-label={label}
                             title={label}
-                            className="ui-action hover:bg-sidebar-accent hover:text-foreground flex min-h-10 flex-1 flex-col items-center justify-center gap-1 rounded-lg text-[10px] font-medium"
+                            className={cn(
+                                "ui-action flex min-h-10 flex-1 flex-col items-center justify-center gap-1 rounded-lg text-[10px] font-medium",
+                                Icon === Star
+                                    ? "github-star-action bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-400"
+                                    : "hover:bg-sidebar-accent hover:text-foreground",
+                            )}
                         >
-                            <Icon className="size-3.5" />
+                            <Icon
+                                className={cn(
+                                    "size-3.5",
+                                    Icon === Star && "github-star-icon",
+                                )}
+                            />
                             {title}
                         </a>
                     ))}

@@ -3,16 +3,7 @@
 import { useState } from "react";
 import { Bell, ChevronLeft, ChevronRight } from "lucide-react";
 
-const examples = [
-    { title: "Grey low tops", size: "39", price: 42, market: "France" },
-    { title: "Technical shell", size: "M", price: 89, market: "Germany" },
-    {
-        title: "Canvas work jacket",
-        size: "L",
-        price: 64,
-        market: "Netherlands",
-    },
-];
+import { examples } from "./example-listings";
 
 export function ListingPreview() {
     const [active, setActive] = useState(1);

@@ -110,6 +110,13 @@ test.describe("dashboard feed", () => {
             .first();
 
         await expect(nikeCard).toBeVisible();
+        await expect(
+            nikeCard.getByRole("link", { name: "E2E Nike Dunk Low Retro" }),
+        ).toHaveAttribute(
+            "href",
+            "https://www.vinted.de/items/990001-nike-dunk-low-retro",
+        );
+        await expect(nikeCard.getByText("Open listing")).toHaveCount(0);
         await expect(nikeCard.getByText("Nike", { exact: true })).toBeVisible();
         await expect(nikeCard.getByText("42", { exact: true })).toBeVisible();
         await expect(nikeCard.getByText("🇩🇪 DE")).toBeVisible();
@@ -327,6 +334,18 @@ test.describe("dashboard feed", () => {
             "/mock-images/vinted-1.svg",
         );
 
+        await preview.click();
+        await expect(preview).toBeVisible();
+        const photo = await preview.boundingBox();
+        await page.mouse.click(photo!.x - 5, photo!.y + 6);
+        await expect(preview).toBeHidden();
+        await nikeCard.getByRole("button", { name: /Open photos/ }).click();
+        await expect(preview).toBeVisible();
+        await page
+            .getByRole("dialog", { name: /Nike/ })
+            .click({ position: { x: 2, y: 2 } });
+        await expect(preview).toBeHidden();
+        await nikeCard.getByRole("button", { name: /Open photos/ }).click();
         await page.keyboard.press("Escape");
         await expect(preview).toBeHidden();
     });

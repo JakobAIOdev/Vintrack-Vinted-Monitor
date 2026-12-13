@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { REGIONS } from "@/lib/regions";
 import { cn } from "@/lib/utils";
 import { Activity, ChevronDown, type LucideIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 export type FreeProxyRegionHealth = {
     region: string;
@@ -76,7 +76,7 @@ export function FormSection({
     return (
         <details
             id={id}
-            className="form-section group border-border/70 bg-card surface min-w-0 scroll-mt-32 rounded-xl border [overflow-wrap:anywhere]"
+            className="form-section group border-border/70 bg-card surface min-w-0 scroll-mt-28 rounded-xl border [overflow-wrap:anywhere]"
             open={isOpen}
             onToggle={(event) => setIsOpen(event.currentTarget.open)}
         >
@@ -332,43 +332,119 @@ export function RegionPoolStatus({
     );
 }
 
+const setupSections = [
+    ["monitor-basics", "Basics"],
+    ["monitor-filters", "Filters"],
+    ["monitor-notifications", "Notifications"],
+    ["monitor-proxy-source", "Proxy Source"],
+    ["monitor-preview", "Preview"],
+] as const;
+
 export function MonitorSectionNav() {
+    const nav = useRef<HTMLElement>(null);
+    const [active, setActive] = useState<string>(setupSections[0][0]);
+
+    useEffect(() => {
+        const bar = nav.current;
+        if (!bar) return;
+        const sections = setupSections.flatMap(([id]) => {
+            const section = document.getElementById(id);
+            return section ? [section] : [];
+        });
+        if (!sections.length) return;
+        let frame = 0;
+        let lastScroll = window.scrollY;
+        const update = () => {
+            frame = 0;
+            const y = window.scrollY;
+            const threshold = bar.getBoundingClientRect().bottom + 24;
+            const focused = sections.find((section) =>
+                section.contains(document.activeElement),
+            );
+            const atEnd =
+                y + window.innerHeight >=
+                document.documentElement.scrollHeight - 2;
+            // Several short sections can share the last scroll position.
+            const current =
+                sections.findLast(
+                    (section) =>
+                        section.getBoundingClientRect().top <= threshold,
+                ) ?? sections[0];
+            const selected =
+                focused &&
+                (atEnd || y === lastScroll) &&
+                focused.getBoundingClientRect().bottom > threshold &&
+                focused.getBoundingClientRect().top < window.innerHeight
+                    ? focused
+                    : atEnd
+                      ? sections[sections.length - 1]
+                      : current;
+            lastScroll = y;
+            setActive(selected.id);
+        };
+        const schedule = () => {
+            if (!frame) frame = requestAnimationFrame(update);
+        };
+        const observer = new ResizeObserver(schedule);
+        sections.forEach((section) => observer.observe(section));
+        window.addEventListener("scroll", schedule, { passive: true });
+        window.addEventListener("resize", schedule);
+        document.addEventListener("focusin", schedule);
+        return () => {
+            cancelAnimationFrame(frame);
+            observer.disconnect();
+            window.removeEventListener("scroll", schedule);
+            window.removeEventListener("resize", schedule);
+            document.removeEventListener("focusin", schedule);
+        };
+    }, []);
+
+    useEffect(() => {
+        const bar = nav.current;
+        const link = bar?.querySelector<HTMLElement>(
+            '[aria-current="location"]',
+        );
+        if (bar && link && bar.scrollWidth > bar.clientWidth)
+            bar.scrollLeft =
+                link.offsetLeft - (bar.clientWidth - link.offsetWidth) / 2;
+    }, [active]);
+
     return (
         <nav
+            ref={nav}
             aria-label="Monitor setup sections"
-            className="bg-card/95 surface flex flex-wrap gap-1 rounded-xl border p-1 sm:sticky sm:top-14 sm:z-20 sm:backdrop-blur-xl"
+            className="bg-card/95 surface sticky top-14 z-20 flex [scrollbar-width:thin] gap-1 overflow-x-auto overscroll-x-contain rounded-xl border p-1 backdrop-blur-xl"
         >
-            {[
-                "Basics",
-                "Filters",
-                "Notifications",
-                "Proxy Source",
-                "Preview",
-            ].map((title) => {
-                const id = `monitor-${title.toLowerCase().replaceAll(" ", "-")}`;
-                return (
-                    <a
-                        key={id}
-                        href={`#${id}`}
-                        className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring inline-flex min-h-8 flex-auto items-center justify-center rounded-lg px-2.5 py-1 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none"
-                        onClick={(event) => {
-                            event.preventDefault();
-                            const section = document.getElementById(id);
-                            if (section instanceof HTMLDetailsElement)
-                                section.open = true;
-                            section?.scrollIntoView({
-                                block: "start",
-                                behavior: "instant",
-                            });
-                            section
-                                ?.querySelector("summary")
-                                ?.focus({ preventScroll: true });
-                        }}
+            {setupSections.map(([id, title], index) => (
+                <a
+                    key={id}
+                    href={`#${id}`}
+                    aria-current={active === id ? "location" : undefined}
+                    className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring aria-[current=location]:bg-sidebar-accent aria-[current=location]:text-sidebar-accent-foreground group inline-flex min-h-10 shrink-0 grow items-center justify-center gap-2 rounded-lg px-3 text-xs font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset aria-[current=location]:font-semibold sm:text-[13px]"
+                    onClick={(event) => {
+                        event.preventDefault();
+                        const section = document.getElementById(id);
+                        if (!(section instanceof HTMLDetailsElement)) return;
+                        section.open = true;
+                        section.scrollIntoView({
+                            block: "start",
+                            behavior: "instant",
+                        });
+                        section
+                            .querySelector("summary")
+                            ?.focus({ preventScroll: true });
+                        setActive(id);
+                    }}
+                >
+                    <span
+                        aria-hidden="true"
+                        className="bg-muted grid size-5 place-items-center rounded-full text-[11px] tabular-nums group-aria-[current=location]:bg-emerald-700 group-aria-[current=location]:text-white"
                     >
-                        {title}
-                    </a>
-                );
-            })}
+                        {index + 1}
+                    </span>
+                    {title}
+                </a>
+            ))}
         </nav>
     );
 }

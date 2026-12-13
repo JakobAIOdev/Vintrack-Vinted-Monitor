@@ -53,7 +53,7 @@ export default async function LoginPage({
         <div className="auth-background text-foreground relative min-h-screen overflow-hidden">
             <header className="mx-auto flex w-full max-w-7xl items-center justify-between px-6 py-6 sm:px-8">
                 <Link href="/" className="flex items-center gap-3">
-                    <LogoMark className="size-8" />
+                    <LogoMark className="size-8 rounded-lg text-sm shadow-none" />
                     <div>
                         <p className="text-foreground text-[15px] font-semibold">
                             Vintrack
@@ -69,7 +69,7 @@ export default async function LoginPage({
 
             <main className="mx-auto flex min-h-[calc(100svh-88px)] max-w-lg items-center px-4 pb-14 sm:px-6">
                 <section className="auth-panel bg-card w-full rounded-2xl border p-6 shadow-xl shadow-slate-950/5 sm:p-9">
-                    <LogoMark className="mb-6 size-11" />
+                    <LogoMark className="mb-6 size-11 rounded-lg text-lg" />
                     <h1 className="text-3xl font-semibold tracking-tight text-balance">
                         Sign in to your Vinted monitors
                     </h1>

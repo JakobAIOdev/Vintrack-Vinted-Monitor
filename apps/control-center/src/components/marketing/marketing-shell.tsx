@@ -4,7 +4,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, Github, MessageCircle, Star } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 const githubUrl = "https://github.com/JakobAIOdev/Vintrack-Vinted-Monitor";
 const discordUrl = "https://discord.gg/WbEpEjaWjP";
@@ -21,7 +21,7 @@ export function MarketingHeader() {
                     aria-label="Vintrack home"
                 >
                     <LogoMark className="size-7" />
-                    <span className="text-base font-semibold tracking-tight">
+                    <span className="text-sm font-semibold tracking-tight">
                         Vintrack
                     </span>
                 </Link>
@@ -59,16 +59,24 @@ export function MarketingHeader() {
     );
 }
 
-function CtaLink({ href, children }: { href: string; children: ReactNode }) {
+export function ActionLink({
+    href,
+    children,
+    ...props
+}: { href: string; children: ReactNode } & Omit<ComponentProps<"a">, "href">) {
     if (href.startsWith("http")) {
         return (
-            <a href={href} target="_blank" rel="noreferrer">
+            <a href={href} target="_blank" rel="noreferrer" {...props}>
                 {children}
             </a>
         );
     }
 
-    return <Link href={href}>{children}</Link>;
+    return (
+        <Link href={href} {...props}>
+            {children}
+        </Link>
+    );
 }
 
 export function MarketingCta({
@@ -98,15 +106,15 @@ export function MarketingCta({
                 </div>
                 <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
                     <Button asChild size="lg">
-                        <CtaLink href={primary.href}>
+                        <ActionLink href={primary.href}>
                             {primary.label}
                             <ArrowRight />
-                        </CtaLink>
+                        </ActionLink>
                     </Button>
                     <Button asChild variant="outline" size="lg">
-                        <CtaLink href={secondary.href}>
+                        <ActionLink href={secondary.href}>
                             {secondary.label}
-                        </CtaLink>
+                        </ActionLink>
                     </Button>
                 </div>
             </div>
