@@ -314,43 +314,6 @@ function ItemCardComponent({
         }
     };
 
-    const listingHeader = (
-        <>
-            <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 [overflow-wrap:anywhere] tabular-nums">
-                    <p className="listing-price text-xl leading-6 font-semibold tracking-tight">
-                        {item.price || "—"}
-                    </p>
-                    {hasDifferentTotalPrice && (
-                        <p className="text-muted-foreground text-xs">
-                            {item.total_price} total
-                        </p>
-                    )}
-                </div>
-                {item.url && (
-                    <span className="listing-link inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 text-xs font-semibold text-emerald-800 transition-colors group-hover/listing:bg-emerald-500/20 dark:text-emerald-300">
-                        <span>
-                            <span className="listing-link-prefix">
-                                View on{" "}
-                            </span>
-                            Vinted
-                        </span>
-                        <ExternalLink
-                            aria-hidden="true"
-                            className="size-3.5 transition-transform group-hover/listing:-translate-y-0.5"
-                        />
-                    </span>
-                )}
-            </div>
-            <h3
-                className="mt-1 line-clamp-2 text-base leading-5 font-medium [overflow-wrap:anywhere] underline-offset-2 group-hover/listing:underline"
-                title={item.title || ""}
-            >
-                {item.title || "Untitled"}
-            </h3>
-        </>
-    );
-
     return (
         <div
             data-testid="item-card"
@@ -425,19 +388,25 @@ function ItemCardComponent({
             </div>
 
             <div className="listing-info flex min-w-0 flex-1 flex-col px-4 py-3">
-                {item.url ? (
-                    <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="group/listing focus-visible:ring-ring block rounded-md focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
-                        aria-label={`View on Vinted: ${item.title || "Untitled"}`}
+                <div className="listing-header flex items-start justify-between gap-3">
+                    <h3
+                        className="text-foreground line-clamp-2 min-w-0 [overflow-wrap:anywhere] text-sm leading-snug font-semibold"
+                        title={item.title || ""}
                     >
-                        {listingHeader}
-                    </a>
-                ) : (
-                    listingHeader
-                )}
+                        {item.title || "Untitled"}
+                    </h3>
+                    <div className="listing-prices max-w-[48%] shrink-0 text-right [overflow-wrap:anywhere]">
+                        <p className="text-foreground text-base font-semibold tabular-nums">
+                            {item.price || "—"}
+                        </p>
+                        {hasDifferentTotalPrice && (
+                            <p className="text-muted-foreground text-[11px] tabular-nums">
+                                {item.total_price} total
+                            </p>
+                        )}
+                    </div>
+                </div>
+
                 <div className="mt-2 mb-1 flex flex-wrap items-center gap-1.5 empty:hidden">
                     {item.brand && (
                         <span className="border-border/60 bg-muted/40 text-foreground flex h-5.5 max-w-full items-center truncate rounded-md border px-1.5 text-[11px] font-medium">
@@ -577,6 +546,17 @@ function ItemCardComponent({
                         <span>Chat</span>
                     </button>
                 </div>
+            )}
+            {item.url && (
+                <a
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="border-border/60 bg-muted/25 text-foreground hover:bg-muted focus-visible:ring-ring col-span-full flex h-10 items-center justify-center gap-1.5 border-t text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none"
+                >
+                    Open listing
+                    <ExternalLink aria-hidden="true" className="h-3 w-3" />
+                </a>
             )}
             {banDialogOpen && (
                 <Dialog open onOpenChange={setBanDialogOpen}>

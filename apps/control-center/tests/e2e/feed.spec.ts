@@ -111,15 +111,17 @@ test.describe("dashboard feed", () => {
 
         await expect(nikeCard).toBeVisible();
         const listing = nikeCard.getByRole("link", {
-            name: /View on Vinted.*E2E Nike Dunk Low Retro/,
+            name: "Open listing",
         });
         await expect(listing).toHaveAttribute(
             "href",
             "https://www.vinted.de/items/990001-nike-dunk-low-retro",
         );
         await expect(listing).toHaveAttribute("target", "_blank");
-        await expect(listing.getByText(/Vinted/)).toBeVisible();
-        await expect(nikeCard.getByText("Open listing")).toHaveCount(0);
+        await expect(listing).toBeVisible();
+        await expect(
+            nikeCard.getByRole("heading", { name: "E2E Nike Dunk Low Retro" }),
+        ).toBeVisible();
         await expect(nikeCard.getByText("Nike", { exact: true })).toBeVisible();
         await expect(nikeCard.getByText("42", { exact: true })).toBeVisible();
         await expect(nikeCard.getByText("🇩🇪 DE")).toBeVisible();
@@ -507,6 +509,9 @@ test.describe("dashboard feed", () => {
         const card = page.getByTestId("item-card");
         await expect(card).toHaveCount(1);
         await expect(card).toHaveCSS("display", "grid");
+        await card
+            .getByRole("link", { name: "Open listing" })
+            .click({ trial: true });
         await card
             .getByRole("button", { name: "Like item", exact: true })
             .click();

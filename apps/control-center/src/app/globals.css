@@ -821,18 +821,18 @@ select:not([multiple]):not([size]) {
 .listing-info {
     container-type: inline-size;
 }
-@container (width < 18rem) {
-    .listing-link-prefix {
-        display: none;
-    }
-}
-@container (width < 13rem) {
-    .listing-price {
-        font-size: 1rem;
-    }
-    .listing-link {
-        padding-inline: 0.375rem;
+@container (width < 15rem) {
+    .listing-header {
+        flex-direction: column;
         gap: 0.25rem;
+    }
+    .listing-prices {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0 0.5rem;
+        max-width: 100%;
+        text-align: left;
     }
 }
 .listing-list :is(.listing-card, .listing-skeleton) {
