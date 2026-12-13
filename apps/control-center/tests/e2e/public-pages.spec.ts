@@ -126,3 +126,29 @@ test.describe("public pages", () => {
         );
     });
 });
+
+test("cycles through sample listings and opens product pages from the mobile menu", async ({
+    page,
+    isMobile,
+}) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    const examples = page.getByRole("group", {
+        name: "Example listing alerts",
+    });
+    await examples.getByRole("button", { name: "Next example" }).click();
+    await expect(
+        examples.getByRole("button", { name: "Preview Canvas work jacket" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await examples.getByRole("button", { name: "Next example" }).click();
+    await expect(
+        examples.getByRole("button", { name: "Preview Grey low tops" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    if (isMobile) {
+        const menu = page.getByRole("button", { name: "Browse Vintrack" });
+        await menu.click();
+        await page.getByRole("menuitem", { name: "Price tracker" }).click();
+        await expect(page).toHaveURL(/\/vinted-price-tracker$/);
+        await expect(page.getByRole("menu")).toBeHidden();
+    }
+});

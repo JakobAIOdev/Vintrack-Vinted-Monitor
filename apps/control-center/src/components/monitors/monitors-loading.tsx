@@ -16,9 +16,12 @@ export function MonitorsLoading() {
                 <Skeleton className="h-8 w-32" />
             </div>
             <div className="bg-card overflow-hidden rounded-xl border">
-                <div className="flex flex-wrap gap-x-6 gap-y-3 px-4 py-3">
+                <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
                     {Array.from({ length: 4 }, (_, index) => (
-                        <Skeleton key={index} className="h-5 w-24" />
+                        <Skeleton
+                            key={index}
+                            className="h-11 w-24 max-w-full"
+                        />
                     ))}
                 </div>
                 <div className="text-muted-foreground flex items-center gap-2 border-t px-5 py-3 text-xs">
@@ -37,7 +40,7 @@ export function MonitorsLoading() {
                 <Skeleton className="h-8 w-64" />
             </div>
             <div
-                className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3"
+                className="grid grid-cols-1 gap-4 min-[1380px]:grid-cols-3 md:grid-cols-2"
                 aria-hidden="true"
             >
                 {Array.from({ length: 6 }, (_, index) => (

@@ -76,7 +76,7 @@ export function FormSection({
     return (
         <details
             id={id}
-            className="form-section group border-border/70 bg-background min-w-0 scroll-mt-20 rounded-lg border [overflow-wrap:anywhere]"
+            className="form-section group border-border/70 bg-card surface min-w-0 scroll-mt-32 rounded-xl border [overflow-wrap:anywhere]"
             open={isOpen}
             onToggle={(event) => setIsOpen(event.currentTarget.open)}
         >
@@ -90,11 +90,11 @@ export function FormSection({
                     {Icon && (
                         <span
                             className={cn(
-                                "border-border/70 bg-muted/40 mt-0.5 flex shrink-0 items-center justify-center rounded-md border",
+                                "bg-muted mt-0.5 flex shrink-0 items-center justify-center rounded-lg group-open:bg-emerald-500/10",
                                 compact ? "hidden size-7 sm:flex" : "size-8",
                             )}
                         >
-                            <Icon className="text-muted-foreground h-4 w-4" />
+                            <Icon className="text-muted-foreground h-4 w-4 group-open:text-emerald-700 dark:group-open:text-emerald-400" />
                         </span>
                     )}
                     <span className="min-w-0">
@@ -329,5 +329,46 @@ export function RegionPoolStatus({
                 </div>
             )}
         </div>
+    );
+}
+
+export function MonitorSectionNav() {
+    return (
+        <nav
+            aria-label="Monitor setup sections"
+            className="bg-card/95 surface flex flex-wrap gap-1 rounded-xl border p-1 sm:sticky sm:top-14 sm:z-20 sm:backdrop-blur-xl"
+        >
+            {[
+                "Basics",
+                "Filters",
+                "Notifications",
+                "Proxy Source",
+                "Preview",
+            ].map((title) => {
+                const id = `monitor-${title.toLowerCase().replaceAll(" ", "-")}`;
+                return (
+                    <a
+                        key={id}
+                        href={`#${id}`}
+                        className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring inline-flex min-h-8 flex-auto items-center justify-center rounded-lg px-2.5 py-1 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none"
+                        onClick={(event) => {
+                            event.preventDefault();
+                            const section = document.getElementById(id);
+                            if (section instanceof HTMLDetailsElement)
+                                section.open = true;
+                            section?.scrollIntoView({
+                                block: "start",
+                                behavior: "instant",
+                            });
+                            section
+                                ?.querySelector("summary")
+                                ?.focus({ preventScroll: true });
+                        }}
+                    >
+                        {title}
+                    </a>
+                );
+            })}
+        </nav>
     );
 }

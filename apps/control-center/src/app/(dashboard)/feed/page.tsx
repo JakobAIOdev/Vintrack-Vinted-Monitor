@@ -2,7 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, RotateCcw, Search, Settings2 } from "lucide-react";
+import {
+    AlertCircle,
+    LayoutGrid,
+    List,
+    RotateCcw,
+    Search,
+    Settings2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ExpandableSearch } from "@/components/expandable-search";
@@ -30,6 +37,7 @@ const LIVE_FEED_CAP_STORAGE_KEY = "vintrack.liveFeed.itemCap";
 const LIVE_FEED_RESET_STORAGE_KEY = "vintrack.liveFeed.resetAt";
 
 export default function FeedPage() {
+    const [listView, setListView] = useState(false);
     const [items, setItems] = useState<ItemData[]>([]);
     const [loading, setLoading] = useState(true);
     const [summary, setSummary] = useState<FeedSummary | null>(null);
@@ -253,7 +261,7 @@ export default function FeedPage() {
 
             <section
                 aria-label="Find feed items"
-                className="border-border/60 space-y-3 border-b pb-4"
+                className="surface bg-card space-y-3 rounded-xl border p-3 sm:px-4"
             >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
@@ -328,9 +336,40 @@ export default function FeedPage() {
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <p role="status" className="text-muted-foreground text-xs">
-                        {filteredItems.length} of {items.length} items · latest
-                        first
+                        <span
+                            key={filteredItems.length}
+                            className="number-pop inline-block font-semibold tabular-nums"
+                        >
+                            {filteredItems.length}
+                        </span>{" "}
+                        of {items.length} items · latest first
                     </p>
+                    <div
+                        role="group"
+                        aria-label="Feed layout"
+                        className="bg-muted ml-auto flex gap-1 rounded-lg p-0.5"
+                    >
+                        {[
+                            {
+                                label: "Grid view",
+                                icon: LayoutGrid,
+                                list: false,
+                            },
+                            { label: "List view", icon: List, list: true },
+                        ].map(({ label, icon: Icon, list }) => (
+                            <button
+                                key={label}
+                                type="button"
+                                title={label}
+                                aria-label={label}
+                                aria-pressed={listView === list}
+                                onClick={() => setListView(list)}
+                                className="ui-action text-muted-foreground aria-pressed:text-foreground aria-pressed:bg-card hover:text-foreground grid size-8 place-items-center rounded-md"
+                            >
+                                <Icon className="size-4" />
+                            </button>
+                        ))}
+                    </div>
                     {hasFilters && (
                         <Button
                             type="button"
@@ -377,7 +416,11 @@ export default function FeedPage() {
 
             <div
                 aria-busy={loading}
-                className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
+                className={
+                    listView
+                        ? "listing-list grid gap-3"
+                        : "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
+                }
             >
                 {loading && items.length === 0
                     ? [...Array(8)].map((_, i) => <ItemCardSkeleton key={i} />)

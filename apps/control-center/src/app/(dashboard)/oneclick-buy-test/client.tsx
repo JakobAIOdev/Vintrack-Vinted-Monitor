@@ -372,7 +372,7 @@ export function OneClickBuyTestClient() {
     };
 
     return (
-        <div className="mx-auto max-w-5xl space-y-6">
+        <div className="mx-auto max-w-4xl space-y-5">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                     <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -425,7 +425,7 @@ export function OneClickBuyTestClient() {
                                     setItemId(event.target.value)
                                 }
                                 inputMode="numeric"
-                                className="border-border bg-background focus:ring-ring w-full rounded-md border px-3 py-2 font-mono text-sm outline-none focus:ring-2"
+                                className="border-border bg-background focus:ring-ring w-full rounded-lg border px-3 py-2.5 font-mono text-sm outline-none focus:ring-2"
                             />
                         </label>
                         <label className="block space-y-2">
@@ -438,7 +438,7 @@ export function OneClickBuyTestClient() {
                                     setSellerId(event.target.value)
                                 }
                                 inputMode="numeric"
-                                className="border-border bg-background focus:ring-ring w-full rounded-md border px-3 py-2 font-mono text-sm outline-none focus:ring-2"
+                                className="border-border bg-background focus:ring-ring w-full rounded-lg border px-3 py-2.5 font-mono text-sm outline-none focus:ring-2"
                             />
                         </label>
                     </div>
@@ -548,7 +548,7 @@ export function OneClickBuyTestClient() {
                             }
                             placeholder="Paste a fresh token from the browser request if Vinted rejects checkout/build or checkout/payment."
                             rows={4}
-                            className="border-border bg-background focus:ring-ring w-full resize-y rounded-md border px-3 py-2 font-mono text-xs outline-none focus:ring-2"
+                            className="border-border bg-background focus:ring-ring w-full resize-y rounded-lg border px-3 py-2.5 font-mono text-xs outline-none focus:ring-2"
                         />
                     </label>
 
@@ -562,7 +562,7 @@ export function OneClickBuyTestClient() {
                                 setPhoneNumber(event.target.value)
                             }
                             placeholder="+491234567890"
-                            className="border-border bg-background focus:ring-ring w-full rounded-md border px-3 py-2 font-mono text-sm outline-none focus:ring-2"
+                            className="border-border bg-background focus:ring-ring w-full rounded-lg border px-3 py-2.5 font-mono text-sm outline-none focus:ring-2"
                         />
                         <span className="text-muted-foreground text-xs">
                             Overrides the linked account phone for this test and
@@ -582,7 +582,7 @@ export function OneClickBuyTestClient() {
                             }
                             placeholder={DEFAULT_PAYPAL_PAYMENT_METHOD}
                             rows={4}
-                            className="border-border bg-background focus:ring-ring w-full resize-y rounded-md border px-3 py-2 font-mono text-xs outline-none focus:ring-2"
+                            className="border-border bg-background focus:ring-ring w-full resize-y rounded-lg border px-3 py-2.5 font-mono text-xs outline-none focus:ring-2"
                         />
                         {!hasValidPaymentMethod && (
                             <span className="text-destructive text-xs">

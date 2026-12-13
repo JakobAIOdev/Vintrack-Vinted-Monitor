@@ -20,6 +20,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { Tabs } from "radix-ui";
 import {
     Bell,
     BellOff,
@@ -1365,73 +1366,98 @@ export function DashboardClient({
             {firstAlertStarEnabled && <FirstAlertStarCard />}
 
             <div
-                className="border-border/70 bg-card flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border px-4 py-3 shadow-sm"
+                className="surface bg-card overflow-hidden rounded-xl border"
                 data-testid="monitor-summary"
             >
-                <div className="flex items-center gap-2 text-sm">
-                    <Radio className="text-primary h-4 w-4" />
-                    <span className="font-medium">
-                        {monitors.length} monitor
-                        {monitors.length === 1 ? "" : "s"}
-                    </span>
+                <div className="grid grid-cols-2 gap-y-3 py-4 sm:grid-cols-4">
+                    {[
+                        {
+                            label:
+                                monitors.length === 1 ? "monitor" : "monitors",
+                            value: monitors.length,
+                            icon: Radio,
+                            tone: "bg-muted text-foreground",
+                        },
+                        {
+                            label: "active",
+                            value: activeCount,
+                            icon: PlayCircle,
+                            tone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+                        },
+                        {
+                            label: "paused",
+                            value: pausedCount,
+                            icon: PauseCircle,
+                            tone: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
+                        },
+                        {
+                            label: "items found",
+                            value: totalItems.toLocaleString("en-US"),
+                            icon: Package,
+                            tone: "bg-blue-500/10 text-blue-700 dark:text-blue-400",
+                        },
+                    ].map(({ label, value, icon: Icon, tone }) => (
+                        <div
+                            key={label}
+                            className="flex min-w-0 items-center gap-3 px-3 even:border-l sm:not-first:border-l md:px-5"
+                        >
+                            <span
+                                className={cn(
+                                    "hidden size-9 shrink-0 place-items-center rounded-xl min-[420px]:grid",
+                                    tone,
+                                )}
+                            >
+                                <Icon className="size-[18px]" />
+                            </span>
+                            <span className="text-muted-foreground min-w-0 text-xs font-medium [overflow-wrap:anywhere]">
+                                <strong
+                                    key={value}
+                                    className="number-pop text-foreground block text-xl font-semibold tracking-tight tabular-nums"
+                                >
+                                    {value}
+                                </strong>{" "}
+                                {label}
+                            </span>
+                        </div>
+                    ))}
                 </div>
-                <div className="flex items-center gap-2 text-sm">
-                    <span className="relative flex h-2 w-2">
-                        <span
+                <div className="bg-muted/35 flex flex-wrap items-center gap-x-6 gap-y-2 border-t px-4 py-2 [&>*]:text-xs">
+                    <OwnProxyUsageSummary
+                        appearance="inline"
+                        usage={{
+                            activeCount: monitors.filter(
+                                (monitor) =>
+                                    monitor.status === "active" &&
+                                    monitor.proxy_source === "group",
+                            ).length,
+                            activeLimit: ownProxyActiveLimit,
+                        }}
+                    />
+                    {freePoolUsage ? (
+                        <Link
+                            href="/account?connection=github"
                             className={cn(
-                                "relative inline-flex h-2 w-2 rounded-full",
-                                activeCount > 0
-                                    ? "bg-emerald-500"
-                                    : "bg-muted-foreground/40",
+                                "text-muted-foreground group hover:text-foreground flex min-w-0 flex-wrap items-center gap-1.5 text-sm transition-colors",
+                                freePoolUsage.limitReached &&
+                                    "font-medium text-amber-700 dark:text-amber-300",
                             )}
-                        />
-                    </span>
-                    {activeCount} active
+                        >
+                            <Globe className="h-4 w-4" />
+                            <span className="text-foreground font-medium">
+                                Free pool:
+                            </span>
+                            <span>
+                                {freePoolUsage.activeCount} /{" "}
+                                {freePoolUsage.limit ?? "Unlimited"} active
+                            </span>
+                            <span className="text-xs opacity-70">
+                                · {freePoolUsage.tier}
+                            </span>
+                            <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
+                        </Link>
+                    ) : null}
                 </div>
-                <div className="flex items-center gap-2 text-sm">
-                    <PauseCircle className="h-4 w-4 text-amber-500" />
-                    {pausedCount} paused
-                </div>
-                <div className="flex items-center gap-2 text-sm">
-                    <Package className="h-4 w-4 text-blue-500" />
-                    {totalItems.toLocaleString()} items found
-                </div>
-                <OwnProxyUsageSummary
-                    appearance="inline"
-                    usage={{
-                        activeCount: monitors.filter(
-                            (monitor) =>
-                                monitor.status === "active" &&
-                                monitor.proxy_source === "group",
-                        ).length,
-                        activeLimit: ownProxyActiveLimit,
-                    }}
-                />
-                {freePoolUsage ? (
-                    <Link
-                        href="/account?connection=github"
-                        className={cn(
-                            "text-muted-foreground group hover:text-foreground flex min-w-0 flex-wrap items-center gap-1.5 text-sm transition-colors",
-                            freePoolUsage.limitReached &&
-                                "font-medium text-amber-700 dark:text-amber-300",
-                        )}
-                    >
-                        <Globe className="h-4 w-4" />
-                        <span className="text-foreground font-medium">
-                            Free pool:
-                        </span>
-                        <span>
-                            {freePoolUsage.activeCount} /{" "}
-                            {freePoolUsage.limit ?? "Unlimited"} active
-                        </span>
-                        <span className="text-xs opacity-70">
-                            · {freePoolUsage.tier}
-                        </span>
-                        <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
-                    </Link>
-                ) : null}
             </div>
-
             {monitors.length > 0 && (
                 <MonitorSearchWidget
                     query={monitorSearch}
@@ -1587,12 +1613,12 @@ export function DashboardClient({
                 </div>
             ) : (
                 <div className="space-y-4">
-                    <div className="grid auto-rows-fr grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
+                    <div className="grid auto-rows-fr grid-cols-1 gap-4 min-[1380px]:grid-cols-3 md:grid-cols-2">
                         {visibleMonitors.map((m) => (
                             <Card
                                 key={m.id}
                                 data-testid="monitor-card"
-                                className={`monitor-card group hover:border-foreground/20 h-full overflow-hidden rounded-lg py-0 shadow-none transition-colors ${
+                                className={`monitor-card group hover:border-foreground/20 h-full overflow-hidden rounded-xl py-0 transition-colors ${
                                     selectedMonitorIdSet.has(m.id)
                                         ? "border-primary/70 bg-primary/[0.025] ring-primary/15 ring-2"
                                         : "border-border/70 bg-card"
@@ -1612,10 +1638,15 @@ export function DashboardClient({
                                                 className="mt-1.5"
                                             />
                                             <h3
-                                                className="text-foreground min-w-0 flex-1 truncate pt-1 text-[15px] font-semibold"
+                                                className="text-foreground min-w-0 flex-1 truncate pt-1 text-base font-semibold tracking-tight"
                                                 title={m.name}
                                             >
-                                                {m.name}
+                                                <Link
+                                                    href={`/monitors/${m.id}`}
+                                                    className="underline-offset-4 hover:underline"
+                                                >
+                                                    {m.name}
+                                                </Link>
                                             </h3>
                                             <MonitorEditLink monitorId={m.id} />
                                         </div>
@@ -2457,232 +2488,261 @@ export function DashboardClient({
                     <DialogHeader>
                         <DialogTitle>Dashboard settings</DialogTitle>
                         <DialogDescription>
-                            Connect Telegram and adjust global monitor behavior
-                            and seller filters.
+                            These settings apply to all monitors. Changes save
+                            automatically.
                         </DialogDescription>
                     </DialogHeader>
 
-                    <div className="space-y-4 py-4">
-                        {telegramConnectionPanel}
-
-                        <div className="border-border/80 bg-muted/30 flex items-center justify-between gap-4 rounded-lg border p-3">
-                            <div className="space-y-0.5">
-                                <div className="flex items-center gap-2">
-                                    <Label
-                                        htmlFor="dedupe-monitor-alerts"
-                                        className="text-sm font-medium"
-                                    >
-                                        Dedupe monitor alerts
-                                    </Label>
-                                    <Badge
-                                        variant="outline"
-                                        className="bg-background text-[10px]"
-                                    >
-                                        {dedupeMonitorAlerts ? "On" : "Off"}
-                                    </Badge>
-                                </div>
-                                <p className="text-muted-foreground text-[12px]">
-                                    Send one Discord or Telegram alert when
-                                    multiple monitors find the same item.
-                                </p>
-                            </div>
-                            <Switch
-                                id="dedupe-monitor-alerts"
-                                aria-label="Toggle duplicate monitor alerts"
-                                checked={dedupeMonitorAlerts}
-                                disabled={isDedupePending}
-                                onCheckedChange={handleDedupeChange}
-                            />
-                        </div>
-
-                        <div className="border-border/80 rounded-lg border">
-                            <div className="border-border/80 border-b p-3">
-                                <h3 className="text-sm font-medium">
-                                    Notification message style
-                                </h3>
-                                <p className="text-muted-foreground mt-0.5 text-[12px]">
-                                    Choose how much space item alerts use. These
-                                    settings apply to every monitor and can be
-                                    different per channel.
-                                </p>
-                            </div>
-                            <div className="grid gap-3 p-3 sm:grid-cols-2">
-                                <div className="space-y-2">
-                                    <Label
-                                        htmlFor="telegram-message-style"
-                                        className="text-xs"
-                                    >
-                                        Telegram
-                                    </Label>
-                                    <select
-                                        id="telegram-message-style"
-                                        value={telegramMessageStyle}
-                                        disabled={isTelegramStylePending}
-                                        onChange={(event) =>
-                                            handleTelegramMessageStyleChange(
-                                                event.target
-                                                    .value as NotificationMessageStyle,
-                                            )
-                                        }
-                                        className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
-                                    >
-                                        <option value="rich">
-                                            Rich — image and details
-                                        </option>
-                                        <option value="compact">
-                                            Compact — small preview and details
-                                        </option>
-                                    </select>
-                                    <p className="text-muted-foreground text-[11px] leading-4">
-                                        Compact requests a small preview when
-                                        Telegram supports it and keeps size,
-                                        condition, region, rating and the item
-                                        link.
-                                    </p>
-                                </div>
-
-                                <div className="space-y-2">
-                                    <Label
-                                        htmlFor="discord-message-style"
-                                        className="text-xs"
-                                    >
-                                        Discord
-                                    </Label>
-                                    <select
-                                        id="discord-message-style"
-                                        value={discordMessageStyle}
-                                        disabled={isDiscordStylePending}
-                                        onChange={(event) =>
-                                            handleDiscordMessageStyleChange(
-                                                event.target
-                                                    .value as NotificationMessageStyle,
-                                            )
-                                        }
-                                        className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
-                                    >
-                                        <option value="rich">
-                                            Rich — gallery and details
-                                        </option>
-                                        <option value="compact">
-                                            Compact — thumbnail and details
-                                        </option>
-                                    </select>
-                                    <p className="text-muted-foreground text-[11px] leading-4">
-                                        Compact uses one clean embed with a
-                                        thumbnail and the important item and
-                                        seller details.
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="border-border/80 rounded-lg border">
-                            <div className="border-border/80 flex items-start justify-between gap-3 border-b p-3">
-                                <div>
+                    <Tabs.Root defaultValue="alerts" className="min-w-0">
+                        <Tabs.List
+                            aria-label="Dashboard settings categories"
+                            className="bg-muted mb-4 flex flex-wrap gap-1 rounded-xl p-1"
+                        >
+                            {(
+                                [
+                                    ["alerts", "Alerts", Bell],
+                                    ["telegram", "Telegram", Send],
+                                    ["sellers", "Banned sellers", UserX],
+                                ] as const
+                            ).map(([value, label, Icon]) => (
+                                <Tabs.Trigger
+                                    key={value}
+                                    value={value}
+                                    className="data-[state=active]:bg-card text-muted-foreground data-[state=active]:text-foreground flex min-h-9 flex-auto items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium data-[state=active]:shadow-sm"
+                                >
+                                    <Icon className="hidden size-4 sm:block" />
+                                    {label}
+                                </Tabs.Trigger>
+                            ))}
+                        </Tabs.List>
+                        <Tabs.Content value="telegram">
+                            {telegramConnectionPanel}
+                        </Tabs.Content>
+                        <Tabs.Content value="alerts" className="space-y-4">
+                            <div className="border-border/80 bg-muted/30 flex items-center justify-between gap-4 rounded-lg border p-3">
+                                <div className="space-y-0.5">
                                     <div className="flex items-center gap-2">
-                                        <h3 className="text-sm font-medium">
-                                            Banned sellers
-                                        </h3>
+                                        <Label
+                                            htmlFor="dedupe-monitor-alerts"
+                                            className="text-sm font-medium"
+                                        >
+                                            Combine duplicate alerts
+                                        </Label>
                                         <Badge
                                             variant="outline"
                                             className="bg-background text-[10px]"
                                         >
-                                            {sellerBans.length}
+                                            {dedupeMonitorAlerts ? "On" : "Off"}
                                         </Badge>
                                     </div>
-                                    <p className="text-muted-foreground mt-0.5 text-[12px]">
-                                        Hidden from all your monitor feeds and
-                                        future alerts.
+                                    <p className="text-muted-foreground text-[12px]">
+                                        Send one Discord or Telegram alert when
+                                        multiple monitors find the same item.
                                     </p>
                                 </div>
+                                <Switch
+                                    id="dedupe-monitor-alerts"
+                                    aria-label="Toggle duplicate monitor alerts"
+                                    checked={dedupeMonitorAlerts}
+                                    disabled={isDedupePending}
+                                    onCheckedChange={handleDedupeChange}
+                                />
                             </div>
 
-                            <div className="max-h-80 overflow-y-auto">
-                                {isSellerBansLoading ? (
-                                    <div className="p-3">
-                                        <div className="bg-muted h-12 animate-pulse rounded-md" />
+                            <div className="border-border/80 rounded-lg border">
+                                <div className="border-border/80 border-b p-3">
+                                    <h3 className="text-sm font-medium">
+                                        Notification message style
+                                    </h3>
+                                    <p className="text-muted-foreground mt-0.5 text-[12px]">
+                                        Choose how much space item alerts use.
+                                        These settings apply to every monitor
+                                        and can be different per channel.
+                                    </p>
+                                </div>
+                                <div className="grid gap-3 p-3 sm:grid-cols-2">
+                                    <div className="space-y-2">
+                                        <Label
+                                            htmlFor="telegram-message-style"
+                                            className="text-xs"
+                                        >
+                                            Telegram
+                                        </Label>
+                                        <select
+                                            id="telegram-message-style"
+                                            value={telegramMessageStyle}
+                                            disabled={isTelegramStylePending}
+                                            onChange={(event) =>
+                                                handleTelegramMessageStyleChange(
+                                                    event.target
+                                                        .value as NotificationMessageStyle,
+                                                )
+                                            }
+                                            className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
+                                        >
+                                            <option value="rich">
+                                                Rich — image and details
+                                            </option>
+                                            <option value="compact">
+                                                Compact — small preview and
+                                                details
+                                            </option>
+                                        </select>
+                                        <p className="text-muted-foreground text-[11px] leading-4">
+                                            Compact requests a small preview
+                                            when Telegram supports it and keeps
+                                            size, condition, region, rating and
+                                            the item link.
+                                        </p>
                                     </div>
-                                ) : sellerBans.length === 0 ? (
-                                    <div className="flex items-center gap-3 p-4 text-sm">
-                                        <UserX className="text-muted-foreground h-4 w-4" />
-                                        <span className="text-muted-foreground">
-                                            No sellers banned.
-                                        </span>
+
+                                    <div className="space-y-2">
+                                        <Label
+                                            htmlFor="discord-message-style"
+                                            className="text-xs"
+                                        >
+                                            Discord
+                                        </Label>
+                                        <select
+                                            id="discord-message-style"
+                                            value={discordMessageStyle}
+                                            disabled={isDiscordStylePending}
+                                            onChange={(event) =>
+                                                handleDiscordMessageStyleChange(
+                                                    event.target
+                                                        .value as NotificationMessageStyle,
+                                                )
+                                            }
+                                            className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
+                                        >
+                                            <option value="rich">
+                                                Rich — gallery and details
+                                            </option>
+                                            <option value="compact">
+                                                Compact — thumbnail and details
+                                            </option>
+                                        </select>
+                                        <p className="text-muted-foreground text-[11px] leading-4">
+                                            Compact uses one clean embed with a
+                                            thumbnail and the important item and
+                                            seller details.
+                                        </p>
                                     </div>
-                                ) : (
-                                    <div className="divide-border divide-y">
-                                        {sellerBans.map((ban) => {
-                                            const label = ban.seller_login
-                                                ? `@${ban.seller_login}`
-                                                : `Seller ${ban.seller_id}`;
-                                            return (
-                                                <div
-                                                    key={ban.seller_id}
-                                                    className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between"
-                                                >
-                                                    <div className="min-w-0">
-                                                        <div className="flex items-center gap-2">
-                                                            <p className="truncate text-sm font-medium">
-                                                                {label}
+                                </div>
+                            </div>
+                        </Tabs.Content>
+                        <Tabs.Content value="sellers">
+                            <div className="border-border/80 rounded-lg border">
+                                <div className="border-border/80 flex items-start justify-between gap-3 border-b p-3">
+                                    <div>
+                                        <div className="flex items-center gap-2">
+                                            <h3 className="text-sm font-medium">
+                                                Banned sellers
+                                            </h3>
+                                            <Badge
+                                                variant="outline"
+                                                className="bg-background text-[10px]"
+                                            >
+                                                {sellerBans.length}
+                                            </Badge>
+                                        </div>
+                                        <p className="text-muted-foreground mt-0.5 text-[12px]">
+                                            Hidden from all your monitor feeds
+                                            and future alerts.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="max-h-80 overflow-y-auto">
+                                    {isSellerBansLoading ? (
+                                        <div className="p-3">
+                                            <div className="bg-muted h-12 animate-pulse rounded-md" />
+                                        </div>
+                                    ) : sellerBans.length === 0 ? (
+                                        <div className="flex items-center gap-3 p-4 text-sm">
+                                            <UserX className="text-muted-foreground h-4 w-4" />
+                                            <span className="text-muted-foreground">
+                                                No sellers banned.
+                                            </span>
+                                        </div>
+                                    ) : (
+                                        <div className="divide-border divide-y">
+                                            {sellerBans.map((ban) => {
+                                                const label = ban.seller_login
+                                                    ? `@${ban.seller_login}`
+                                                    : `Seller ${ban.seller_id}`;
+                                                return (
+                                                    <div
+                                                        key={ban.seller_id}
+                                                        className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between"
+                                                    >
+                                                        <div className="min-w-0">
+                                                            <div className="flex items-center gap-2">
+                                                                <p className="truncate text-sm font-medium">
+                                                                    {label}
+                                                                </p>
+                                                                <span className="text-muted-foreground text-xs">
+                                                                    #
+                                                                    {
+                                                                        ban.seller_id
+                                                                    }
+                                                                </span>
+                                                            </div>
+                                                            <p className="text-muted-foreground mt-1 text-xs">
+                                                                Banned{" "}
+                                                                {formatTimestamp(
+                                                                    ban.created_at,
+                                                                )}
                                                             </p>
-                                                            <span className="text-muted-foreground text-xs">
-                                                                #{ban.seller_id}
-                                                            </span>
                                                         </div>
-                                                        <p className="text-muted-foreground mt-1 text-xs">
-                                                            Banned{" "}
-                                                            {formatTimestamp(
-                                                                ban.created_at,
-                                                            )}
-                                                        </p>
-                                                    </div>
-                                                    <div className="flex items-center gap-2">
-                                                        {ban.seller_profile_url ? (
+                                                        <div className="flex items-center gap-2">
+                                                            {ban.seller_profile_url ? (
+                                                                <Button
+                                                                    asChild
+                                                                    variant="outline"
+                                                                    size="sm"
+                                                                    className="h-8 gap-1.5"
+                                                                >
+                                                                    <a
+                                                                        href={
+                                                                            ban.seller_profile_url
+                                                                        }
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                    >
+                                                                        Profile
+                                                                        <ExternalLink className="h-3.5 w-3.5" />
+                                                                    </a>
+                                                                </Button>
+                                                            ) : null}
                                                             <Button
-                                                                asChild
+                                                                type="button"
                                                                 variant="outline"
                                                                 size="sm"
-                                                                className="h-8 gap-1.5"
+                                                                onClick={() =>
+                                                                    handleRemoveSellerBan(
+                                                                        ban.seller_id,
+                                                                    )
+                                                                }
+                                                                disabled={
+                                                                    removingSellerId ===
+                                                                    ban.seller_id
+                                                                }
+                                                                className="h-8 gap-1.5 border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/20 dark:text-red-400 dark:hover:bg-red-500/10"
                                                             >
-                                                                <a
-                                                                    href={
-                                                                        ban.seller_profile_url
-                                                                    }
-                                                                    target="_blank"
-                                                                    rel="noopener noreferrer"
-                                                                >
-                                                                    Profile
-                                                                    <ExternalLink className="h-3.5 w-3.5" />
-                                                                </a>
+                                                                <Trash2 className="h-3.5 w-3.5" />
+                                                                Unban
                                                             </Button>
-                                                        ) : null}
-                                                        <Button
-                                                            type="button"
-                                                            variant="outline"
-                                                            size="sm"
-                                                            onClick={() =>
-                                                                handleRemoveSellerBan(
-                                                                    ban.seller_id,
-                                                                )
-                                                            }
-                                                            disabled={
-                                                                removingSellerId ===
-                                                                ban.seller_id
-                                                            }
-                                                            className="h-8 gap-1.5 border-red-200 text-red-600 hover:bg-red-50 dark:border-red-500/20 dark:text-red-400 dark:hover:bg-red-500/10"
-                                                        >
-                                                            <Trash2 className="h-3.5 w-3.5" />
-                                                            Unban
-                                                        </Button>
+                                                        </div>
                                                     </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                )}
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
                             </div>
-                        </div>
-                    </div>
+                        </Tabs.Content>
+                    </Tabs.Root>
 
                     <DialogFooter>
                         <Button

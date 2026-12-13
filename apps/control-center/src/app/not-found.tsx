@@ -1,3 +1,4 @@
+import { LogoMark } from "@/components/logo-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Home, PackageSearch } from "lucide-react";
@@ -15,15 +16,11 @@ export const metadata: Metadata = {
 
 export default function NotFound() {
     return (
-        <div className="bg-background text-foreground relative min-h-screen overflow-hidden">
+        <div className="auth-background text-foreground relative min-h-screen overflow-hidden">
             {/* Header */}
             <header className="mx-auto flex w-full max-w-7xl items-center justify-between px-6 py-6 sm:px-8">
                 <Link href="/" className="flex items-center gap-3">
-                    <div className="bg-foreground text-background flex h-8 w-8 items-center justify-center rounded-lg">
-                        <span className="text-sm leading-none font-semibold">
-                            V
-                        </span>
-                    </div>
+                    <LogoMark className="size-8" />
                     <div>
                         <p className="text-foreground text-[15px] font-semibold">
                             Vintrack
@@ -40,10 +37,8 @@ export default function NotFound() {
             {/* Main */}
             <main className="mx-auto flex min-h-[calc(100vh-88px)] w-full max-w-7xl flex-col items-center justify-center gap-8 px-6 pb-20 text-center sm:px-8">
                 <div className="flex max-w-sm flex-col items-center gap-4">
-                    <PackageSearch className="text-muted-foreground h-8 w-8" />
-                    <p className="text-muted-foreground font-mono text-xs">
-                        404
-                    </p>
+                    <PackageSearch className="size-14 rounded-2xl bg-emerald-500/10 p-3 text-emerald-700 dark:text-emerald-400" />
+                    <p className="eyebrow">404</p>
                     <div className="space-y-2">
                         <h1 className="text-foreground text-3xl font-semibold tracking-tight">
                             Page not found

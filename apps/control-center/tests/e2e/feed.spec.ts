@@ -460,4 +460,48 @@ test.describe("dashboard feed", () => {
             ),
         ).toBe("false");
     });
+
+    test("switches feed layout without losing filters, likes or photo controls", async ({
+        page,
+    }) => {
+        await page.route("**/api/account", (route) =>
+            route.fulfill({ json: { linked: true } }),
+        );
+        await page.route("**/api/items/liked", (route) =>
+            route.fulfill({ json: { item_ids: [] } }),
+        );
+        await page.route("**/api/items/like", (route) =>
+            route.fulfill({ json: { success: true } }),
+        );
+        await page.route("**/api/notifications**", (route) =>
+            route.fulfill({ json: [] }),
+        );
+        await page.goto("/feed");
+        await page.getByRole("button", { name: "Search feed items" }).click();
+        await page
+            .getByRole("searchbox", { name: "Search feed items" })
+            .fill("Nike");
+        await page.getByRole("button", { name: "List view" }).click();
+        const card = page.getByTestId("item-card");
+        await expect(card).toHaveCount(1);
+        await expect(card).toHaveCSS("display", "grid");
+        await card
+            .getByRole("button", { name: "Like item", exact: true })
+            .click();
+        await expect(
+            card.getByRole("button", { name: "Unlike item" }),
+        ).toHaveAttribute("aria-pressed", "true");
+        await card.getByRole("button", { name: /Open photos/ }).click();
+        const gallery = page.getByRole("dialog", { name: /Nike/ });
+        await gallery.getByRole("button", { name: "Next photo" }).click();
+        await expect(gallery.getByText("2 / 3")).toBeVisible();
+        await page.keyboard.press("ArrowLeft");
+        await expect(gallery.getByText("1 / 3")).toBeVisible();
+        await gallery.getByRole("button", { name: "Close photos" }).click();
+        await page.getByRole("button", { name: "Grid view" }).click();
+        await expect(card).toHaveCount(1);
+        await expect(
+            card.getByRole("button", { name: "Unlike item" }),
+        ).toBeVisible();
+    });
 });

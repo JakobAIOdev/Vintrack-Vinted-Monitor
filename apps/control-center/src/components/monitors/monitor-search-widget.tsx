@@ -26,7 +26,7 @@ export function MonitorSearchWidget({
     children: ReactNode;
 }) {
     return (
-        <section aria-label="Find monitors" className="space-y-2">
+        <section aria-label="Find monitors" className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <ExpandableSearch
                     value={query}
@@ -39,7 +39,7 @@ export function MonitorSearchWidget({
                 <div
                     role="group"
                     aria-label="Filter monitors by status"
-                    className="border-border/60 bg-muted/30 flex flex-wrap gap-0.5 rounded-lg border p-0.5 sm:shrink-0"
+                    className="border-border/60 bg-card flex flex-wrap gap-0.5 rounded-lg border p-0.5 sm:shrink-0"
                 >
                     {(
                         [
@@ -61,7 +61,7 @@ export function MonitorSearchWidget({
                             )}
                         >
                             {label}
-                            <span className="text-xs tabular-nums">
+                            <span className="text-xs tabular-nums opacity-80">
                                 {count}
                             </span>
                         </button>

@@ -34,6 +34,7 @@ import {
 } from "@/components/monitors/active-filter-field";
 import {
     FormSection,
+    MonitorSectionNav,
     RegionPoolStatus,
     getFreeProxyRegionHealth,
     type FreeProxyOption,
@@ -508,8 +509,9 @@ export default function EditMonitorPage() {
                 </div>
             </div>
 
-            <Card className="border-input/60">
-                <CardContent className="p-6">
+            <MonitorSectionNav />
+            <Card className="border-0 bg-transparent py-0 shadow-none">
+                <CardContent className="p-0">
                     <form action={handleSave} className="space-y-6">
                         <input
                             type="hidden"
@@ -528,6 +530,7 @@ export default function EditMonitorPage() {
                             value={vintedExtraParams}
                         />
                         <FormSection
+                            id="monitor-basics"
                             title="Basics"
                             description="Name, keywords, polling delay, and target Vinted region."
                             icon={Settings2}
@@ -706,6 +709,7 @@ export default function EditMonitorPage() {
                         </FormSection>
 
                         <FormSection
+                            id="monitor-filters"
                             title="Filters"
                             description="Optional item filters for narrowing the catalog results."
                             defaultOpen={false}
@@ -1038,6 +1042,7 @@ export default function EditMonitorPage() {
                         />
 
                         <FormSection
+                            id="monitor-notifications"
                             title="Notifications"
                             description="Choose where new item alerts should be sent."
                             defaultOpen={false}
@@ -1120,6 +1125,7 @@ export default function EditMonitorPage() {
                         </FormSection>
 
                         <FormSection
+                            id="monitor-proxy-source"
                             title="Proxy Source"
                             description="Select the connection pool used for Vinted checks."
                             icon={Network}
@@ -1225,6 +1231,7 @@ export default function EditMonitorPage() {
                         </FormSection>
 
                         <FormSection
+                            id="monitor-preview"
                             title="Preview"
                             description="Generated Vinted catalog URL for the current setup."
                             defaultOpen={false}

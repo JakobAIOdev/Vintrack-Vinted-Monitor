@@ -1,3 +1,5 @@
+import { MarketingNav } from "./marketing-nav";
+import { LogoMark } from "@/components/logo-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, Github, MessageCircle, Star } from "lucide-react";
@@ -9,67 +11,22 @@ const discordUrl = "https://discord.gg/WbEpEjaWjP";
 const sneakerDevReviewUrl =
     "https://www.sneakerdev.com/services/e9c9ec35-71a2-43b0-b93b-2c1e8bf2f84d-vintrack";
 
-export function LogoMark({ className = "" }: { className?: string }) {
-    return (
-        <span
-            className={`bg-foreground text-background inline-flex items-center justify-center rounded-md shadow-sm ${className}`}
-        >
-            <span className="text-xs font-semibold">V</span>
-        </span>
-    );
-}
-
 export function MarketingHeader() {
     return (
-        <header className="border-border bg-background/82 sticky top-0 z-50 border-b backdrop-blur-xl">
-            <div className="relative mx-auto flex h-16 max-w-7xl items-center px-4 sm:px-6 lg:px-8">
+        <header className="border-border bg-card/85 sticky top-0 z-50 border-b backdrop-blur-xl">
+            <div className="relative mx-auto flex h-16 max-w-7xl items-center px-3 sm:px-6 lg:px-8">
                 <Link
                     href="/"
-                    className="flex items-center gap-2.5"
+                    className="flex items-center gap-1.5 sm:gap-2.5"
                     aria-label="Vintrack home"
                 >
                     <LogoMark className="size-7" />
-                    <span className="text-sm font-semibold tracking-tight">
+                    <span className="text-base font-semibold tracking-tight">
                         Vintrack
                     </span>
                 </Link>
 
-                <nav
-                    aria-label="Marketing navigation"
-                    className="text-muted-foreground absolute left-1/2 hidden -translate-x-1/2 items-center gap-7 text-sm lg:flex"
-                >
-                    <Link
-                        className="hover:text-foreground transition-colors"
-                        href="/#product"
-                    >
-                        Product
-                    </Link>
-                    <Link
-                        className="hover:text-foreground transition-colors"
-                        href="/vinted-alerts"
-                    >
-                        Alerts
-                    </Link>
-                    <Link
-                        className="hover:text-foreground transition-colors"
-                        href="/vinted-price-tracker"
-                    >
-                        Price tracker
-                    </Link>
-                    <Link
-                        className="hover:text-foreground transition-colors"
-                        href="/self-hosted-vinted-monitor"
-                    >
-                        Self-host
-                    </Link>
-                    <Link
-                        className="hover:text-foreground transition-colors"
-                        href="/guides"
-                    >
-                        Guides
-                    </Link>
-                </nav>
-
+                <MarketingNav />
                 <div className="ml-auto flex items-center gap-2">
                     <ThemeToggle compact />
                     <Button
@@ -83,7 +40,11 @@ export function MarketingHeader() {
                             GitHub
                         </a>
                     </Button>
-                    <Button asChild size="sm" className="px-2.5 sm:px-3">
+                    <Button
+                        asChild
+                        size="sm"
+                        className="px-2.5 sm:px-3 max-[380px]:[&_svg]:hidden"
+                    >
                         <Link href="/login">
                             <span className="hidden min-[380px]:inline">
                                 Launch app

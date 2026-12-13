@@ -83,6 +83,10 @@ export function MemberAnnouncementBanner({
     announcement: MemberAnnouncement;
     preview?: boolean;
 }) {
+    const [expanded, setExpanded] = useState(false);
+    const compact =
+        !preview &&
+        announcement.revision === DEFAULT_MEMBER_ANNOUNCEMENT.revision;
     const [dismissed, setDismissed] = useState(false);
     const [dismissalChecked, setDismissalChecked] = useState(
         preview || !announcement.dismissible,
@@ -179,14 +183,29 @@ export function MemberAnnouncementBanner({
                 </div>
                 <div className="min-w-0">
                     <p className="text-sm font-medium">{announcement.title}</p>
-                    <p className="text-muted-foreground mt-0.5 text-xs leading-5 whitespace-pre-wrap sm:text-sm">
+                    {compact && (
+                        <button
+                            type="button"
+                            aria-expanded={expanded}
+                            onClick={() => setExpanded(!expanded)}
+                            className="text-muted-foreground mt-1 text-xs underline underline-offset-2 sm:hidden"
+                        >
+                            {expanded ? "Hide details" : "Show details"}
+                        </button>
+                    )}
+                    <p
+                        className={cn(
+                            "text-muted-foreground mt-0.5 text-xs leading-5 whitespace-pre-wrap",
+                            compact && !expanded && "hidden sm:block",
+                        )}
+                    >
                         {announcement.message}
                     </p>
                 </div>
             </div>
 
             {(announcement.cta || announcement.dismissible) && (
-                <div className="flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 sm:shrink-0">
                     {announcement.cta ? (
                         announcement.cta.url.startsWith("/") ? (
                             <Link

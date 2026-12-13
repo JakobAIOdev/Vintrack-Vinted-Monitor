@@ -1688,12 +1688,22 @@ test.describe("dashboard monitors", () => {
         const settings = page.getByRole("dialog", {
             name: "Dashboard settings",
         });
-        await settings.getByLabel("Telegram").selectOption("compact");
-        await settings.getByLabel("Discord").selectOption("compact");
-        await expect(settings.getByLabel("Telegram")).toHaveValue("compact");
-        await expect(settings.getByLabel("Discord")).toHaveValue("compact");
-        await expect(settings.getByLabel("Telegram")).toBeEnabled();
-        await expect(settings.getByLabel("Discord")).toBeEnabled();
+        const alerts = settings.getByRole("tabpanel", { name: "Alerts" });
+        await settings.getByRole("tab", { name: "Telegram" }).click();
+        await expect(
+            settings.getByRole("tabpanel", { name: "Telegram" }),
+        ).toBeVisible();
+        await settings.getByRole("tab", { name: "Banned sellers" }).click();
+        await expect(
+            settings.getByRole("tabpanel", { name: "Banned sellers" }),
+        ).toBeVisible();
+        await settings.getByRole("tab", { name: "Alerts" }).click();
+        await alerts.getByLabel("Telegram").selectOption("compact");
+        await alerts.getByLabel("Discord").selectOption("compact");
+        await expect(alerts.getByLabel("Telegram")).toHaveValue("compact");
+        await expect(alerts.getByLabel("Discord")).toHaveValue("compact");
+        await expect(alerts.getByLabel("Telegram")).toBeEnabled();
+        await expect(alerts.getByLabel("Discord")).toBeEnabled();
 
         await settings
             .getByRole("button", { name: "Close", exact: true })
@@ -1702,8 +1712,8 @@ test.describe("dashboard monitors", () => {
         await page.reload();
         await page.getByRole("button", { name: "Dashboard settings" }).click();
 
-        const reloadedSettings = page.getByRole("dialog", {
-            name: "Dashboard settings",
+        const reloadedSettings = page.getByRole("tabpanel", {
+            name: "Alerts",
         });
         await expect(reloadedSettings.getByLabel("Telegram")).toHaveValue(
             "compact",

@@ -63,7 +63,9 @@ export function ExpandableSearch({
                 onClick={() => setExpanded(true)}
                 className="ui-action hover:bg-accent hover:text-accent-foreground h-full w-full rounded-md transition-colors"
             >
-                <span className="sr-only">{label}</span>
+                <span className="text-muted-foreground hidden truncate pr-3 pl-8 text-left text-[13px] md:block">
+                    {label}
+                </span>
             </button>
             <Input
                 ref={inputRef}
@@ -83,6 +85,19 @@ export function ExpandableSearch({
                     title={value ? clearLabel : closeLabel}
                     onClick={() => {
                         if (value) {
+                            inputRef.current?.animate(
+                                [
+                                    { opacity: 0.25, filter: "blur(3px)" },
+                                    { opacity: 1, filter: "blur(0)" },
+                                ],
+                                {
+                                    duration: window.matchMedia(
+                                        "(prefers-reduced-motion: reduce)",
+                                    ).matches
+                                        ? 0
+                                        : 180,
+                                },
+                            );
                             onChange("");
                             inputRef.current?.focus();
                         } else close();

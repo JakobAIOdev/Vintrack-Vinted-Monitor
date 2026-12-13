@@ -67,15 +67,16 @@ export default async function AccountPage({
                         Account &amp; connections
                     </h1>
                     <p className="text-muted-foreground mt-1 max-w-2xl text-sm">
-                        Manage login providers, rewards, and the Vinted session
-                        used by member tools.
+                        Manage your Vinted session and GitHub rewards.
                     </p>
-                    <GuideHelpLink href="/guide/account#link-account">
-                        Account linking guide
-                    </GuideHelpLink>
-                    {checkoutFeatureDiscoverable(checkoutAccess) && (
-                        <CheckoutFeatureShortcut linked={status.linked} />
-                    )}
+                    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                        <GuideHelpLink href="/guide/account#link-account">
+                            Account linking guide
+                        </GuideHelpLink>
+                        {checkoutFeatureDiscoverable(checkoutAccess) && (
+                            <CheckoutFeatureShortcut linked={status.linked} />
+                        )}
+                    </div>
                 </div>
             </header>
 

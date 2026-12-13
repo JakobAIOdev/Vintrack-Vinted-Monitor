@@ -136,22 +136,21 @@ function ItemCardComponent({
     };
 
     useEffect(() => {
+        if (selectedImgIndex === null) return;
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (selectedImgIndex !== null) {
-                if (e.key === "ArrowRight") {
-                    setSelectedImgIndex((prev) =>
-                        prev === null ? prev : (prev + 1) % allImages.length,
-                    );
-                }
-                if (e.key === "ArrowLeft") {
-                    setSelectedImgIndex((prev) =>
-                        prev === null
-                            ? prev
-                            : (prev - 1 + allImages.length) % allImages.length,
-                    );
-                }
-                if (e.key === "Escape") setSelectedImgIndex(null);
+            if (e.key === "ArrowRight") {
+                setSelectedImgIndex((prev) =>
+                    prev === null ? prev : (prev + 1) % allImages.length,
+                );
             }
+            if (e.key === "ArrowLeft") {
+                setSelectedImgIndex((prev) =>
+                    prev === null
+                        ? prev
+                        : (prev - 1 + allImages.length) % allImages.length,
+                );
+            }
+            if (e.key === "Escape") setSelectedImgIndex(null);
         };
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
@@ -337,17 +336,15 @@ function ItemCardComponent({
     return (
         <div
             data-testid="item-card"
-            className={`group border-border/70 bg-card hover:border-border relative flex flex-col overflow-hidden rounded-lg border transition-colors ${
-                item.isLive
-                    ? "animate-in slide-in-from-top-2 fade-in ring-1 ring-emerald-500/50 duration-500"
-                    : ""
+            className={`listing-card surface bg-card relative flex min-w-0 flex-col overflow-hidden rounded-xl border ${
+                item.isLive ? "ring-2 ring-emerald-500/50" : ""
             }`}
         >
-            <div className="bg-muted relative aspect-4/5 overflow-hidden">
+            <div className="listing-media bg-muted relative aspect-square overflow-hidden">
                 {item.image_url ? (
                     <button
                         type="button"
-                        className="block h-full w-full cursor-zoom-in overflow-hidden"
+                        className="listing-photo block h-full w-full cursor-zoom-in overflow-hidden"
                         onClick={() => setSelectedImgIndex(0)}
                         aria-label={`Open photos for ${item.title || "item"}`}
                     >
@@ -365,7 +362,7 @@ function ItemCardComponent({
                 )}
 
                 {item.isLive && (
-                    <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 rounded-md bg-emerald-600 px-2 py-1 text-[10px] font-semibold text-white shadow-sm">
+                    <div className="listing-new pointer-events-none absolute top-3 left-3 flex items-center gap-1.5 rounded-md bg-emerald-600 px-2 py-1 text-[10px] font-semibold text-white shadow-sm">
                         <span className="relative flex h-1.5 w-1.5">
                             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/60 opacity-75" />
                             <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-white" />
@@ -375,131 +372,56 @@ function ItemCardComponent({
                 )}
 
                 {allImages.length > 1 && (
-                    <div className="absolute top-2.5 right-2.5 flex items-center gap-1 rounded-md bg-black/60 px-2 py-1 text-[10px] font-medium text-white backdrop-blur-sm">
+                    <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-1 rounded-md bg-black/60 px-2 py-1 text-[10px] font-medium text-white backdrop-blur-sm">
                         <Images className="h-3 w-3" />
                         {allImages.length}
                     </div>
                 )}
 
-                <div className="absolute right-2 bottom-2 z-10 flex gap-1 rounded-lg bg-black/55 p-1 opacity-100 backdrop-blur-md transition-opacity sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
-                    {linked && (
-                        <button
-                            type="button"
-                            onClick={handleLike}
-                            disabled={liking}
+                {linked && (
+                    <button
+                        type="button"
+                        onClick={handleLike}
+                        disabled={liking}
+                        className={cn(
+                            "like-action ui-action absolute top-3 right-3 grid size-10 place-items-center rounded-full shadow-sm",
+                            liked
+                                ? "bg-white text-rose-600"
+                                : "bg-white/90 text-slate-800 hover:bg-white hover:text-rose-600",
+                        )}
+                        title={liked ? "Unlike" : "Like"}
+                        aria-label={liked ? "Unlike item" : "Like item"}
+                        aria-pressed={liked}
+                        aria-busy={liking}
+                    >
+                        <Heart
                             className={cn(
-                                "ui-action flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-white transition-colors",
-                                liked
-                                    ? "bg-red-500 text-white"
-                                    : "hover:bg-white/15 hover:text-red-300",
+                                "size-[18px]",
+                                liked && "fill-current",
                             )}
-                            title={liked ? "Unlike" : "Like"}
-                            aria-label={liked ? "Unlike item" : "Like item"}
-                            aria-pressed={liked}
-                            aria-busy={liking}
-                        >
-                            <Heart
-                                className={cn(
-                                    "h-4 w-4",
-                                    liked && "fill-current",
-                                )}
-                            />
-                        </button>
-                    )}
-                    {linked && item.seller_id && (
-                        <>
-                            <button
-                                type="button"
-                                onClick={handleBuy}
-                                disabled={buying || !checkoutEnabled}
-                                className="ui-action flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-white transition-colors hover:bg-white/15 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-70"
-                                title={
-                                    checkoutEnabled
-                                        ? "Buy now with your saved checkout settings"
-                                        : "Enable checkout in Account"
-                                }
-                                aria-label="Buy now"
-                                aria-busy={buying}
-                            >
-                                {buying ? (
-                                    <Loader2 className="h-4 w-4 animate-spin" />
-                                ) : (
-                                    <ShoppingCart className="h-4 w-4" />
-                                )}
-                            </button>
-                            <button
-                                type="button"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    e.preventDefault();
-                                    setOfferOpen(true);
-                                }}
-                                className="ui-action flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-white transition-colors hover:bg-white/15 hover:text-emerald-300"
-                                title="Make an offer"
-                                aria-label="Make an offer"
-                            >
-                                <Tag className="h-4 w-4" />
-                            </button>
-                            <button
-                                type="button"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    e.preventDefault();
-                                    setMsgOpen(true);
-                                }}
-                                className="ui-action flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-white transition-colors hover:bg-white/15 hover:text-sky-300"
-                                title="Send message to seller"
-                                aria-label="Send message to seller"
-                            >
-                                <MessageCircle className="h-4 w-4" />
-                            </button>
-                        </>
-                    )}
-                    {item.seller_id && (
-                        <button
-                            type="button"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                e.preventDefault();
-                                setBanDialogOpen(true);
-                            }}
-                            disabled={banningSeller}
-                            className="ui-action flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-white transition-colors hover:bg-red-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-70"
-                            title="Ban seller"
-                            aria-label="Ban seller"
-                            aria-busy={banningSeller}
-                        >
-                            {banningSeller ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                                <UserX className="h-4 w-4" />
-                            )}
-                        </button>
-                    )}
-                </div>
+                        />
+                    </button>
+                )}
             </div>
 
-            <div className="flex flex-1 flex-col p-3.5">
-                <div className="flex min-h-12 items-start justify-between gap-3">
-                    <h3
-                        className="text-foreground line-clamp-2 min-w-0 text-sm leading-snug font-semibold"
-                        title={item.title || ""}
-                    >
-                        {item.title || "Untitled"}
-                    </h3>
-                    <div className="shrink-0 text-right">
-                        <p className="text-foreground text-base font-semibold tabular-nums">
-                            {item.price || "—"}
+            <div className="listing-info flex min-w-0 flex-1 flex-col p-4 pb-3">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums">
+                    <p className="text-lg font-semibold tracking-tight">
+                        {item.price || "—"}
+                    </p>
+                    {hasDifferentTotalPrice && (
+                        <p className="text-muted-foreground text-xs">
+                            {item.total_price} total
                         </p>
-                        {hasDifferentTotalPrice && (
-                            <p className="text-muted-foreground text-[10px] tabular-nums">
-                                {item.total_price} total
-                            </p>
-                        )}
-                    </div>
+                    )}
                 </div>
-
-                <div className="mt-2 flex min-h-12 flex-wrap content-start gap-1.5">
+                <h3
+                    className="mt-1 line-clamp-2 text-sm leading-5 font-medium [overflow-wrap:anywhere]"
+                    title={item.title || ""}
+                >
+                    {item.title || "Untitled"}
+                </h3>
+                <div className="mt-2 mb-3 flex flex-wrap gap-1.5">
                     {item.brand && (
                         <span className="border-border/60 bg-muted/40 text-foreground flex h-5 max-w-full items-center truncate rounded-md border px-1.5 text-[10px] font-medium">
                             {item.brand}
@@ -520,8 +442,8 @@ function ItemCardComponent({
                     )}
                 </div>
 
-                <div className="border-border/60 mt-2 space-y-1.5 border-t pt-2">
-                    <div className="text-muted-foreground flex min-w-0 items-center gap-3 text-[10px]">
+                <div className="mt-auto space-y-2 border-t pt-3">
+                    <div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-2 text-[11px]">
                         {sellerProfileUrl && sellerLabel ? (
                             <a
                                 href={sellerProfileUrl}
@@ -544,7 +466,7 @@ function ItemCardComponent({
                             </span>
                         ) : null}
                         {item.rating ? (
-                            <span className="ml-auto shrink-0 font-medium text-amber-600 dark:text-amber-400">
+                            <span className="ml-auto shrink-0 font-medium text-amber-700 dark:text-amber-400">
                                 {item.rating}
                             </span>
                         ) : null}
@@ -555,7 +477,7 @@ function ItemCardComponent({
                                 href={`/monitors/${item.monitor_id}`}
                                 className="z-10 max-w-[calc(100%-4.5rem)] min-w-0"
                             >
-                                <span className="text-muted-foreground inline-flex max-w-full truncate text-[11px] font-medium transition-colors duration-200 hover:text-blue-400">
+                                <span className="text-muted-foreground hover:text-foreground block truncate text-[11px] font-medium transition-colors">
                                     {getMonitorLabel(item)}
                                 </span>
                             </Link>
@@ -563,7 +485,7 @@ function ItemCardComponent({
                             <span />
                         )}
 
-                        <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-[10px] tabular-nums">
+                        <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-[11px] tabular-nums">
                             <Clock3 className="h-3 w-3" />
                             {timeStr}
                         </span>
@@ -571,16 +493,88 @@ function ItemCardComponent({
                 </div>
             </div>
 
-            <a
-                href={item.url || "#"}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="border-border/60 bg-muted/25 text-foreground hover:bg-muted flex h-10 items-center justify-center gap-1.5 border-t text-xs font-medium transition-colors"
-            >
-                Open listing
-                <ExternalLink className="h-3 w-3" />
-            </a>
-
+            <div className="listing-links bg-muted/30 flex flex-wrap items-center gap-1 border-t p-1.5">
+                {item.url && (
+                    <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="ui-icon-shift hover:bg-accent flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold whitespace-nowrap transition-colors"
+                    >
+                        Open listing <ExternalLink className="size-3.5" />
+                    </a>
+                )}
+                {item.seller_id && (
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            e.preventDefault();
+                            setBanDialogOpen(true);
+                        }}
+                        disabled={banningSeller}
+                        className="ui-action text-muted-foreground grid size-10 shrink-0 place-items-center rounded-lg hover:bg-rose-500/10 hover:text-rose-600 disabled:opacity-50"
+                        title="Ban seller"
+                        aria-label="Ban seller"
+                        aria-busy={banningSeller}
+                    >
+                        {banningSeller ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                            <UserX className="h-4 w-4" />
+                        )}
+                    </button>
+                )}
+            </div>
+            {linked && item.seller_id && (
+                <div className="listing-actions flex justify-around border-t px-2 py-1">
+                    <button
+                        type="button"
+                        onClick={handleBuy}
+                        disabled={buying || !checkoutEnabled}
+                        className="ui-action text-muted-foreground hover:bg-accent hover:text-foreground grid size-10 place-items-center rounded-lg disabled:cursor-not-allowed disabled:opacity-50"
+                        title={
+                            checkoutEnabled
+                                ? "Buy now with your saved checkout settings"
+                                : "Enable checkout in Account"
+                        }
+                        aria-label="Buy now"
+                        aria-busy={buying}
+                    >
+                        {buying ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                            <ShoppingCart className="h-4 w-4" />
+                        )}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            e.preventDefault();
+                            setOfferOpen(true);
+                        }}
+                        className="ui-action text-muted-foreground hover:bg-accent hover:text-foreground grid size-10 place-items-center rounded-lg disabled:cursor-not-allowed disabled:opacity-50"
+                        title="Make an offer"
+                        aria-label="Make an offer"
+                    >
+                        <Tag className="h-4 w-4" />
+                    </button>
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            e.preventDefault();
+                            setMsgOpen(true);
+                        }}
+                        className="ui-action text-muted-foreground hover:bg-accent hover:text-foreground grid size-10 place-items-center rounded-lg disabled:cursor-not-allowed disabled:opacity-50"
+                        title="Send message to seller"
+                        aria-label="Send message to seller"
+                    >
+                        <MessageCircle className="h-4 w-4" />
+                    </button>
+                </div>
+            )}
             <Dialog open={banDialogOpen} onOpenChange={setBanDialogOpen}>
                 <DialogContent className="sm:max-w-md">
                     <DialogHeader>
@@ -588,7 +582,8 @@ function ItemCardComponent({
                         <DialogDescription>
                             Hide {sellerLabel || "this seller"} from all your
                             monitor feeds and future alerts. You can unban the
-                            seller later in Account.
+                            seller later in Dashboard settings under Banned
+                            sellers.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -891,9 +886,19 @@ function ItemCardComponent({
             >
                 <DialogContent
                     showCloseButton={false}
-                    className="flex max-h-[90vh] max-w-[90vw] items-center justify-center border-none bg-transparent p-0 shadow-none outline-none"
+                    className="flex max-h-[90vh] max-w-[90vw] items-center justify-center border-none bg-transparent p-0 shadow-none outline-none sm:max-w-[90vw]"
                 >
+                    <DialogTitle className="sr-only">
+                        {item.title || "Listing photos"}
+                    </DialogTitle>
+                    <DialogDescription
+                        aria-live="polite"
+                        className="absolute bottom-3 rounded-full bg-black/70 px-3 py-1 text-xs text-white"
+                    >
+                        {(selectedImgIndex ?? 0) + 1} / {allImages.length}
+                    </DialogDescription>
                     <button
+                        aria-label="Close photos"
                         onClick={() => setSelectedImgIndex(null)}
                         className="group fixed top-6 right-6 z-60 flex h-12 w-12 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-black/20 text-white shadow-2xl backdrop-blur-xl transition-[background-color,transform] hover:bg-black/40 active:scale-95"
                     >
@@ -903,12 +908,14 @@ function ItemCardComponent({
                     {selectedImgIndex !== null && allImages.length > 1 && (
                         <>
                             <button
+                                aria-label="Previous photo"
                                 onClick={handlePrevImage}
                                 className="fixed top-1/2 left-6 z-60 flex h-12 w-12 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-black/20 text-white shadow-2xl backdrop-blur-xl transition-[background-color,transform] hover:bg-black/40 active:scale-95"
                             >
                                 <ChevronLeft className="h-6 w-6 pr-0.5" />
                             </button>
                             <button
+                                aria-label="Next photo"
                                 onClick={handleNextImage}
                                 className="fixed top-1/2 right-6 z-60 flex h-12 w-12 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-black/20 text-white shadow-2xl backdrop-blur-xl transition-[background-color,transform] hover:bg-black/40 active:scale-95"
                             >
@@ -919,8 +926,10 @@ function ItemCardComponent({
 
                     {selectedImgIndex !== null && (
                         <img
+                            key={selectedImgIndex}
                             src={allImages[selectedImgIndex]}
                             alt="Preview"
+                            aria-label={item.title || "Listing preview"}
                             className="animate-in zoom-in-95 max-h-[90vh] max-w-full rounded-xl object-contain shadow-[0_0_50px_rgba(0,0,0,0.5)] duration-300"
                         />
                     )}
@@ -941,8 +950,8 @@ ItemCard.displayName = "ItemCard";
 
 export function ItemCardSkeleton() {
     return (
-        <div className="border-border/70 bg-card flex flex-col overflow-hidden rounded-lg border">
-            <div className="ui-skeleton aspect-4/5" />
+        <div className="surface bg-card flex flex-col overflow-hidden rounded-xl border">
+            <div className="ui-skeleton aspect-square" />
             <div className="space-y-3 p-3.5">
                 <div className="flex items-start justify-between gap-4">
                     <div className="space-y-2">

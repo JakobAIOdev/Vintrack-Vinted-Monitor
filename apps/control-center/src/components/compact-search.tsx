@@ -11,6 +11,7 @@ export function CompactSearch({
     label,
     clearLabel,
     placeholder,
+    disabled,
     className,
 }: {
     value: string;
@@ -18,6 +19,7 @@ export function CompactSearch({
     label: string;
     clearLabel: string;
     placeholder: string;
+    disabled?: boolean;
     className?: string;
 }) {
     const inputRef = useRef<HTMLInputElement>(null);
@@ -31,6 +33,7 @@ export function CompactSearch({
             <Input
                 ref={inputRef}
                 type="search"
+                disabled={disabled}
                 aria-label={label}
                 placeholder={placeholder}
                 value={value}
