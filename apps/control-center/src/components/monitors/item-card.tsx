@@ -24,7 +24,7 @@ import Link from "next/link";
 import { useVintedAccount } from "@/components/account-provider";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { runItemCheckout } from "@/lib/open-checkout";
+import { CheckoutRunError, runItemCheckout } from "@/lib/open-checkout";
 import {
     Dialog,
     DialogContent,
@@ -90,8 +90,14 @@ function ItemCardComponent({
     showMonitor = false,
     onSellerBanned,
 }: ItemCardProps) {
-    const { linked, checkoutEnabled, likedIds, addLike, removeLike } =
-        useVintedAccount();
+    const {
+        sessionActive,
+        invalidateSession,
+        checkoutEnabled,
+        likedIds,
+        addLike,
+        removeLike,
+    } = useVintedAccount();
     const liked = likedIds.has(Number(item.id));
     const [liking, setLiking] = useState(false);
     const [msgOpen, setMsgOpen] = useState(false);
@@ -106,6 +112,11 @@ function ItemCardComponent({
     const [selectedImgIndex, setSelectedImgIndex] = useState<number | null>(
         null,
     );
+
+    if (!sessionActive && (msgOpen || offerOpen)) {
+        setMsgOpen(false);
+        setOfferOpen(false);
+    }
 
     const allImages = item.image_url
         ? [item.image_url, ...(item.extra_images || [])]
@@ -142,13 +153,14 @@ function ItemCardComponent({
         minute: "2-digit",
     });
 
+    const checkSessionError = (code?: string) => {
+        if (code === "vinted_session_refresh_required") invalidateSession();
+    };
+
     const handleLike = async (e: React.MouseEvent) => {
         e.stopPropagation();
         e.preventDefault();
-        if (!linked) {
-            toast.error("Link your Vinted account first (Account tab)");
-            return;
-        }
+        if (!sessionActive) return;
         setLiking(true);
         try {
             const endpoint = liked ? "/api/items/unlike" : "/api/items/like";
@@ -166,6 +178,7 @@ function ItemCardComponent({
                 toast.success(liked ? "Unliked" : "Liked!");
             } else {
                 const data = await res.json().catch(() => ({}));
+                checkSessionError(data.code);
                 toast.error(data.error || `Like failed (${res.status})`);
             }
         } catch {
@@ -175,10 +188,7 @@ function ItemCardComponent({
     };
 
     const handleSendMessage = async () => {
-        if (!linked) {
-            toast.error("Link your Vinted account first (Account tab)");
-            return;
-        }
+        if (!sessionActive) return;
         if (!msgText.trim()) return;
         setSending(true);
         try {
@@ -197,6 +207,7 @@ function ItemCardComponent({
                 setMsgText("");
             } else {
                 const data = await res.json().catch(() => ({}));
+                checkSessionError(data.code);
                 toast.error(data.error || `Send failed (${res.status})`);
             }
         } catch {
@@ -206,10 +217,7 @@ function ItemCardComponent({
     };
 
     const handleSendOffer = async () => {
-        if (!linked) {
-            toast.error("Link your Vinted account first (Account tab)");
-            return;
-        }
+        if (!sessionActive) return;
         const priceVal = parseFloat(offerPrice);
         if (isNaN(priceVal) || priceVal <= 0) {
             toast.error("Please enter a valid price");
@@ -246,6 +254,7 @@ function ItemCardComponent({
                 setOfferPrice("");
             } else {
                 const data = await res.json().catch(() => ({}));
+                checkSessionError(data.code);
                 toast.error(data.error || `Offer failed (${res.status})`);
             }
         } catch {
@@ -257,7 +266,7 @@ function ItemCardComponent({
     const handleBuy = async (e: React.MouseEvent) => {
         e.stopPropagation();
         e.preventDefault();
-        if (buying) return;
+        if (!sessionActive || buying) return;
         setBuying(true);
         try {
             const result = await runItemCheckout(
@@ -271,6 +280,8 @@ function ItemCardComponent({
                     "Vinted checkout opened. Review the details and confirm your purchase on Vinted.",
             );
         } catch (error) {
+            if (error instanceof CheckoutRunError)
+                checkSessionError(error.code);
             toast.error(
                 error instanceof Error
                     ? error.message
@@ -361,7 +372,7 @@ function ItemCardComponent({
                     </div>
                 )}
 
-                {linked && (
+                {sessionActive && (
                     <button
                         type="button"
                         onClick={handleLike}
@@ -390,7 +401,7 @@ function ItemCardComponent({
             <div className="listing-info flex min-w-0 flex-1 flex-col px-4 py-3">
                 <div className="listing-header flex items-start justify-between gap-3">
                     <h3
-                        className="text-foreground line-clamp-2 min-w-0 [overflow-wrap:anywhere] text-sm leading-snug font-semibold"
+                        className="text-foreground line-clamp-2 min-w-0 text-sm leading-snug font-semibold [overflow-wrap:anywhere]"
                         title={item.title || ""}
                     >
                         {item.title || "Untitled"}
@@ -495,7 +506,7 @@ function ItemCardComponent({
                 </div>
             </div>
 
-            {linked && item.seller_id && (
+            {sessionActive && item.seller_id && (
                 <div className="listing-actions flex items-center justify-around border-t p-0.5">
                     <button
                         type="button"
@@ -552,7 +563,7 @@ function ItemCardComponent({
                     href={item.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="border-border/60 bg-muted/25 text-foreground hover:bg-muted focus-visible:ring-ring col-span-full flex h-10 items-center justify-center gap-1.5 border-t text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none"
+                    className="border-border/60 bg-muted/25 text-foreground hover:bg-muted focus-visible:ring-ring col-span-full flex h-10 items-center justify-center gap-1.5 border-t text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
                 >
                     Open listing
                     <ExternalLink aria-hidden="true" className="h-3 w-3" />

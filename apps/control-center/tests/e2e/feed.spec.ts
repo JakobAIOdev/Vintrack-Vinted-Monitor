@@ -485,11 +485,77 @@ test.describe("dashboard feed", () => {
         ).toBe("false");
     });
 
+    test("shows item actions only for an active Vinted session", async ({
+        page,
+    }) => {
+        let account = { linked: true, status: "needs_browser_sync" };
+        let likesRequests = 0;
+        await page.route("**/api/account", (route) =>
+            route.fulfill({ json: account }),
+        );
+        await page.route("**/api/notifications**", (route) =>
+            route.fulfill({ json: [] }),
+        );
+        await page.route("**/api/items/liked", (route) => {
+            likesRequests++;
+            return route.fulfill({ json: { item_ids: [] } });
+        });
+        await page.route("**/api/items/like", (route) =>
+            route.fulfill({
+                status: 401,
+                json: { code: "vinted_session_refresh_required" },
+            }),
+        );
+
+        await page.goto("/feed");
+        const card = page.getByTestId("item-card").first();
+        const actions = card.getByRole("button", {
+            name: /^(Like item|Buy now|Make an offer|Send message to seller)$/,
+        });
+        await expect(
+            card.getByRole("link", { name: "Open listing" }),
+        ).toBeVisible();
+        await expect(
+            card.getByRole("button", { name: /Open photos/ }),
+        ).toBeVisible();
+        await expect(actions).toHaveCount(0);
+        expect(likesRequests).toBe(0);
+
+        async function refreshStatus(status: string) {
+            account = { linked: true, status };
+            await page.evaluate(() =>
+                document.dispatchEvent(new Event("visibilitychange")),
+            );
+        }
+
+        await refreshStatus("active");
+        await expect(actions).toHaveCount(4);
+        await card.getByRole("button", { name: "Make an offer" }).click();
+        await expect(
+            page.getByRole("dialog", { name: "Make an Offer" }),
+        ).toBeVisible();
+        await refreshStatus("degraded");
+        await expect(actions).toHaveCount(0);
+        await expect(
+            page.getByRole("dialog", { name: "Make an Offer" }),
+        ).toHaveCount(0);
+
+        await refreshStatus("active");
+        await expect(actions).toHaveCount(4);
+        await card
+            .getByRole("button", { name: "Like item", exact: true })
+            .click();
+        await expect(actions).toHaveCount(0);
+        await expect(
+            card.getByRole("link", { name: "Open listing" }),
+        ).toBeVisible();
+    });
+
     test("switches feed layout without losing filters, likes or photo controls", async ({
         page,
     }) => {
         await page.route("**/api/account", (route) =>
-            route.fulfill({ json: { linked: true } }),
+            route.fulfill({ json: { linked: true, status: "active" } }),
         );
         await page.route("**/api/items/liked", (route) =>
             route.fulfill({ json: { item_ids: [] } }),
