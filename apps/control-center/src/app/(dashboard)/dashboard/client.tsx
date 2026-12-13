@@ -7,7 +7,10 @@ import {
     type MonitorRunAction,
 } from "@/components/monitors/monitor-card-controls";
 import { MonitorSearchWidget } from "@/components/monitors/monitor-search-widget";
-import { OwnProxyUsageSummary } from "@/components/monitors/own-proxy-usage";
+import {
+    OwnProxyUsageSummary,
+    ProxyUsageCount,
+} from "@/components/monitors/own-proxy-usage";
 import { FirstAlertStarCard } from "@/components/monitors/first-alert-star-card";
 
 import {
@@ -24,7 +27,6 @@ import { Tabs } from "radix-ui";
 import {
     Bell,
     BellOff,
-    PauseCircle,
     PlayCircle,
     Plus,
     StopCircle,
@@ -1308,151 +1310,124 @@ export function DashboardClient({
                 />
             )}
 
-            <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-                <div>
+            <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                     <h1 className="text-2xl font-semibold tracking-tight">
                         Your monitors
                     </h1>
-                    <p className="text-muted-foreground mt-0.5 text-sm">
-                        Create, pause and edit your Vinted searches
-                    </p>
+                    <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                        {pausedCount > 0 && !maintenanceEnabled && (
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={handleStartAll}
+                                className="flex-1 gap-1.5 border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 sm:flex-none dark:border-emerald-500/20 dark:bg-transparent dark:text-emerald-400 dark:hover:bg-emerald-500/10"
+                            >
+                                <PlayCircle className="h-3.5 w-3.5" /> Start All
+                            </Button>
+                        )}
+                        {activeCount > 0 && (
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={handleStopAll}
+                                className="flex-1 gap-1.5 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 sm:flex-none dark:border-red-500/20 dark:bg-transparent dark:text-red-400 dark:hover:bg-red-500/10"
+                            >
+                                <StopCircle className="h-3.5 w-3.5" /> Stop All
+                            </Button>
+                        )}
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="icon-sm"
+                            onClick={() => setIsSettingsOpen(true)}
+                            title="Dashboard settings"
+                            aria-label="Dashboard settings"
+                            className="ui-icon-turn"
+                        >
+                            <Settings className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                            asChild
+                            size="sm"
+                            className="flex-1 gap-1.5 sm:flex-none"
+                        >
+                            <CreateMonitorLink>
+                                <Plus className="h-3.5 w-3.5" /> New Monitor
+                            </CreateMonitorLink>
+                        </Button>
+                    </div>
                 </div>
 
-                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-                    {pausedCount > 0 && !maintenanceEnabled && (
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={handleStartAll}
-                            className="flex-1 gap-1.5 border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 sm:flex-none dark:border-emerald-500/20 dark:bg-transparent dark:text-emerald-400 dark:hover:bg-emerald-500/10"
-                        >
-                            <PlayCircle className="h-3.5 w-3.5" /> Start All
-                        </Button>
-                    )}
-                    {activeCount > 0 && (
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={handleStopAll}
-                            className="flex-1 gap-1.5 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 sm:flex-none dark:border-red-500/20 dark:bg-transparent dark:text-red-400 dark:hover:bg-red-500/10"
-                        >
-                            <StopCircle className="h-3.5 w-3.5" /> Stop All
-                        </Button>
-                    )}
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="icon-sm"
-                        onClick={() => setIsSettingsOpen(true)}
-                        title="Dashboard settings"
-                        aria-label="Dashboard settings"
-                        className="ui-icon-turn"
-                    >
-                        <Settings className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                        asChild
-                        size="sm"
-                        className="flex-1 gap-1.5 sm:flex-none"
-                    >
-                        <CreateMonitorLink>
-                            <Plus className="h-3.5 w-3.5" /> New Monitor
-                        </CreateMonitorLink>
-                    </Button>
+                <div
+                    data-testid="monitor-summary"
+                    className="text-muted-foreground flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1.5 text-xs tabular-nums"
+                >
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-[360px]:gap-x-3 sm:gap-x-4">
+                        <span>
+                            <strong className="text-foreground font-medium">
+                                {monitors.length}
+                            </strong>{" "}
+                            {monitors.length === 1 ? "monitor" : "monitors"}
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                            <span
+                                aria-hidden="true"
+                                className="size-1.5 rounded-full bg-emerald-500"
+                            />
+                            {activeCount} active
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                            <span
+                                aria-hidden="true"
+                                className="bg-muted-foreground/50 size-1.5 rounded-full"
+                            />
+                            {pausedCount} paused
+                        </span>
+                        <span>
+                            <strong className="text-foreground font-medium">
+                                {totalItems.toLocaleString("en-US")}
+                            </strong>{" "}
+                            {totalItems === 1 ? "item" : "items"} found
+                        </span>
+                    </div>
+                    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                        <OwnProxyUsageSummary
+                            appearance="inline"
+                            usage={{
+                                activeCount: ownProxyCount,
+                                activeLimit: ownProxyActiveLimit,
+                            }}
+                        />
+                        {freePoolUsage && (
+                            <Link
+                                href="/account?connection=github"
+                                className={cn(
+                                    "group hover:text-foreground inline-flex flex-wrap items-center gap-1 rounded-sm underline-offset-2 transition-colors hover:underline",
+                                    freePoolUsage.limitReached &&
+                                        "font-medium text-amber-700 dark:text-amber-300",
+                                )}
+                            >
+                                <span>Free pool:</span>
+                                <ProxyUsageCount
+                                    activeCount={freePoolUsage.activeCount}
+                                    activeLimit={freePoolUsage.limit}
+                                />
+                                {freePoolUsage.tier !== "Unlimited" && (
+                                    <span>· {freePoolUsage.tier}</span>
+                                )}
+                                <ArrowRight
+                                    aria-hidden="true"
+                                    className="size-3 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5"
+                                />
+                            </Link>
+                        )}
+                    </div>
                 </div>
             </div>
 
             {firstAlertStarEnabled && <FirstAlertStarCard />}
 
-            <div
-                className="surface bg-card overflow-hidden rounded-xl border"
-                data-testid="monitor-summary"
-            >
-                <div className="grid grid-cols-2 gap-y-3 py-4 sm:grid-cols-4">
-                    {[
-                        {
-                            label:
-                                monitors.length === 1 ? "monitor" : "monitors",
-                            value: monitors.length,
-                            icon: Radio,
-                            tone: "bg-muted text-foreground",
-                        },
-                        {
-                            label: "active",
-                            value: activeCount,
-                            icon: PlayCircle,
-                            tone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
-                        },
-                        {
-                            label: "paused",
-                            value: pausedCount,
-                            icon: PauseCircle,
-                            tone: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
-                        },
-                        {
-                            label: "items found",
-                            value: totalItems.toLocaleString("en-US"),
-                            icon: Package,
-                            tone: "bg-blue-500/10 text-blue-700 dark:text-blue-400",
-                        },
-                    ].map(({ label, value, icon: Icon, tone }) => (
-                        <div
-                            key={label}
-                            className="flex min-w-0 items-center gap-3 px-3 even:border-l sm:not-first:border-l md:px-5"
-                        >
-                            <span
-                                className={cn(
-                                    "hidden size-9 shrink-0 place-items-center rounded-xl min-[420px]:grid",
-                                    tone,
-                                )}
-                            >
-                                <Icon className="size-[18px]" />
-                            </span>
-                            <span className="text-muted-foreground min-w-0 text-xs font-medium [overflow-wrap:anywhere]">
-                                <strong
-                                    key={value}
-                                    className="number-pop text-foreground block text-xl font-semibold tracking-tight tabular-nums"
-                                >
-                                    {value}
-                                </strong>{" "}
-                                {label}
-                            </span>
-                        </div>
-                    ))}
-                </div>
-                <div className="bg-muted/35 flex flex-wrap items-center gap-x-6 gap-y-2 border-t px-4 py-2 [&>*]:text-xs">
-                    <OwnProxyUsageSummary
-                        appearance="inline"
-                        usage={{
-                            activeCount: ownProxyCount,
-                            activeLimit: ownProxyActiveLimit,
-                        }}
-                    />
-                    {freePoolUsage ? (
-                        <Link
-                            href="/account?connection=github"
-                            className={cn(
-                                "text-muted-foreground group hover:text-foreground flex min-w-0 flex-wrap items-center gap-1.5 text-sm transition-colors",
-                                freePoolUsage.limitReached &&
-                                    "font-medium text-amber-700 dark:text-amber-300",
-                            )}
-                        >
-                            <Globe className="h-4 w-4" />
-                            <span className="text-foreground font-medium">
-                                Free pool:
-                            </span>
-                            <span>
-                                {freePoolUsage.activeCount} /{" "}
-                                {freePoolUsage.limit ?? "Unlimited"} active
-                            </span>
-                            <span className="text-xs opacity-70">
-                                · {freePoolUsage.tier}
-                            </span>
-                            <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
-                        </Link>
-                    ) : null}
-                </div>
-            </div>
             {monitors.length > 0 && (
                 <MonitorSearchWidget
                     query={monitorSearch}
@@ -1507,7 +1482,10 @@ export function DashboardClient({
                                     {visibleMonitors.length}
                                 </span>{" "}
                                 of {monitors.length}
-                                <span className="max-sm:sr-only"> monitors</span>
+                                <span className="max-sm:sr-only">
+                                    {" "}
+                                    monitors
+                                </span>
                             </p>
                             {selectedMonitorIds.length > 0 && (
                                 <Button

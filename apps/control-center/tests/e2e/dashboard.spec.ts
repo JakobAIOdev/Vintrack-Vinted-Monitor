@@ -1482,6 +1482,8 @@ test.describe("dashboard monitors", () => {
             exact: true,
         });
         const isMobile = await mobileMenu.isVisible();
+        const summaryBox = await summary.boundingBox();
+        expect(summaryBox!.height).toBeLessThanOrEqual(isMobile ? 48 : 24);
         if (isMobile) await mobileMenu.click();
         await expect(
             page.getByRole("link", { name: "Sponsor Vintrack" }),
