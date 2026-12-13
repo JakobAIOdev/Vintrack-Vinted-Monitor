@@ -418,20 +418,19 @@ export function AccountAutomations({
                     className="h-8 gap-1.5 text-xs font-medium"
                     title={`Automations: ${status}. Configure automatic offers and messages.`}
                 >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Automations
                     <span
+                        aria-hidden="true"
                         className={cn(
-                            "rounded px-1.5 py-0.5 text-[10px] leading-none",
+                            "size-1.5 shrink-0 rounded-full",
                             activeCount > 0
-                                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                                ? "bg-emerald-500"
                                 : enabledCount > 0
-                                  ? "bg-amber-500/10 text-amber-700 dark:text-amber-400"
-                                  : "bg-muted text-muted-foreground",
+                                  ? "bg-amber-500"
+                                  : "bg-muted-foreground/50",
                         )}
-                    >
-                        {status}
-                    </span>
+                    />
+                    Automations
+                    <span className="sr-only"> {status}</span>
                 </Button>
             </DialogTrigger>
             <DialogContent className="h-[560px] max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-[520px]">

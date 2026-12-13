@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ExpandableSearch } from "@/components/expandable-search";
+import { SearchField } from "@/components/search-field";
 import { cn } from "@/lib/utils";
 
 type MonitorScope = "all" | "active" | "paused";
@@ -26,20 +26,21 @@ export function MonitorSearchWidget({
     children: ReactNode;
 }) {
     return (
-        <section aria-label="Find monitors" className="space-y-2">
+        <section aria-label="Find monitors" className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <ExpandableSearch
+                <SearchField
                     value={query}
                     onChange={onQueryChange}
                     label="Search monitors"
                     clearLabel="Clear monitor search"
                     closeLabel="Close monitor search"
                     placeholder="Search by name, query or region"
+                    className="md:max-w-md md:flex-1"
                 />
                 <div
                     role="group"
                     aria-label="Filter monitors by status"
-                    className="border-border/60 bg-muted/30 flex flex-wrap gap-0.5 rounded-lg border p-0.5 sm:shrink-0"
+                    className="border-border/60 bg-card flex flex-wrap gap-0.5 rounded-lg border p-0.5 max-md:grow md:shrink-0"
                 >
                     {(
                         [
@@ -54,14 +55,14 @@ export function MonitorSearchWidget({
                             aria-pressed={scope === value}
                             onClick={() => onScopeChange(value)}
                             className={cn(
-                                "ui-action flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1 text-[13px] font-medium transition-[background-color,color,box-shadow] duration-200",
+                                "ui-action flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[13px] font-medium transition-[background-color,color,box-shadow] duration-200 sm:px-3",
                                 scope === value
                                     ? "bg-primary text-primary-foreground shadow-xs"
                                     : "text-muted-foreground hover:bg-accent hover:text-foreground",
                             )}
                         >
                             {label}
-                            <span className="text-xs tabular-nums">
+                            <span className="text-xs tabular-nums opacity-80">
                                 {count}
                             </span>
                         </button>

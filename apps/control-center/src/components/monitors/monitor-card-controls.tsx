@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import {
     getMonitorStatusDescription,
     MonitorLifecycleStatus,
-    type MonitorHealth,
+    useMonitorHealth,
 } from "@/components/monitors/proxy-health";
 import { cn } from "@/lib/utils";
 
@@ -33,6 +33,7 @@ function EditLinkContent() {
 export function MonitorEditLink({ monitorId }: { monitorId: number }) {
     return (
         <Link
+            prefetch={false}
             href={`/monitors/${monitorId}/edit?from=dashboard`}
             className="monitor-edit-action ui-action border-border/70 bg-muted/25 text-muted-foreground hover:bg-accent hover:text-foreground inline-flex h-8 shrink-0 items-center justify-center rounded-lg border px-2 text-xs font-medium"
             aria-label="Edit monitor"
@@ -46,14 +47,15 @@ export function MonitorEditLink({ monitorId }: { monitorId: number }) {
 export function MonitorCardStatus({
     name,
     status,
-    health,
+    monitorId,
     pendingAction,
 }: {
     name: string;
     status: string;
-    health?: MonitorHealth;
+    monitorId: number;
     pendingAction?: MonitorRunAction;
 }) {
+    const health = useMonitorHealth(monitorId);
     const pendingLabel = pendingAction === "start" ? "Starting…" : "Pausing…";
     const description = pendingAction
         ? "Saving the change. The monitor status will update when the request completes."

@@ -1,21 +1,19 @@
 import { auth } from "@/auth";
-import { LogoMark, MarketingCta } from "@/components/marketing/marketing-shell";
+import { DashboardPreview } from "@/components/marketing/dashboard-preview";
+import { ListingPreview } from "@/components/marketing/listing-preview";
+import { MarketingCta } from "@/components/marketing/marketing-shell";
 import { Button } from "@/components/ui/button";
 import { absoluteMarketingUrl, buildMarketingMetadata } from "@/lib/seo";
 import {
     ArrowRight,
     Bell,
     CheckCircle2,
-    CirclePause,
-    CirclePlay,
     Github,
     Globe2,
     Heart,
     LayoutDashboard,
     MessageCircle,
-    Package,
     PackageSearch,
-    Pencil,
     Radio,
     Send,
     Server,
@@ -23,7 +21,6 @@ import {
     ShoppingCart,
     SlidersHorizontal,
     Timer,
-    User,
     Webhook,
     RefreshCw,
     type LucideIcon,
@@ -40,45 +37,6 @@ export function generateMetadata() {
         path: "/",
     });
 }
-
-const appVersion = process.env.NEXT_PUBLIC_APP_VERSION;
-
-const navItems: Array<{ label: string; icon: LucideIcon }> = [
-    { label: "Dashboard", icon: LayoutDashboard },
-    { label: "Live feed", icon: Radio },
-    { label: "Proxies", icon: Globe2 },
-    { label: "Account", icon: User },
-];
-
-const monitors = [
-    {
-        name: "Nike Dunk Low",
-        region: "France",
-        delay: "1.5s",
-        status: "Running",
-        proxy: "Resi FR",
-        items: "275",
-        tags: ["Nike", "39", "Max 90 EUR"],
-    },
-    {
-        name: "Polo Ralph Lauren",
-        region: "Germany",
-        delay: "2s",
-        status: "Running",
-        proxy: "ipv6",
-        items: "86",
-        tags: ["Ralph Lauren", "XL", "Shirts"],
-    },
-    {
-        name: "Arc'teryx shell",
-        region: "Netherlands",
-        delay: "5s",
-        status: "Paused",
-        proxy: "webshare nl",
-        items: "18",
-        tags: ["Jackets", "M", "Under 160 EUR"],
-    },
-];
 
 const features: Array<{
     icon: LucideIcon;
@@ -133,311 +91,13 @@ function SectionHeader({
 }) {
     return (
         <div className="max-w-2xl">
-            <p className="text-muted-foreground text-[11px] font-semibold">
-                {kicker}
-            </p>
+            <p className="eyebrow">{kicker}</p>
             <h2 className="text-foreground mt-3 text-3xl leading-tight font-semibold sm:text-4xl">
                 {title}
             </h2>
             <p className="text-muted-foreground mt-4 text-sm leading-7 sm:text-base">
                 {copy}
             </p>
-        </div>
-    );
-}
-
-function MockShell({
-    children,
-    className = "",
-    active = "Dashboard",
-    compact = false,
-}: {
-    children: ReactNode;
-    className?: string;
-    active?: string;
-    compact?: boolean;
-}) {
-    return (
-        <div
-            className={`border-border bg-card text-card-foreground shadow-foreground/5 overflow-hidden rounded-lg border shadow-2xl ${className}`}
-        >
-            <div
-                className={`bg-card flex ${compact ? "min-h-77.5" : "min-h-107.5"}`}
-            >
-                <aside className="border-border bg-muted/35 hidden w-44 shrink-0 border-r p-3 lg:block">
-                    <div className="mb-7 flex items-center gap-2">
-                        <LogoMark className="size-6" />
-                        <div>
-                            <p className="text-foreground text-xs font-semibold">
-                                Vintrack
-                            </p>
-                            <p className="text-muted-foreground text-[10px]">
-                                {appVersion
-                                    ? `v${appVersion}`
-                                    : "Control center"}
-                            </p>
-                        </div>
-                    </div>
-                    <nav className="space-y-1">
-                        {navItems.map((item) => (
-                            <div
-                                key={item.label}
-                                className={`flex h-8 items-center gap-2 rounded-md px-2 text-xs font-medium ${
-                                    active === item.label
-                                        ? "bg-foreground text-background"
-                                        : "text-muted-foreground"
-                                }`}
-                            >
-                                <item.icon className="size-3.5" />
-                                {item.label}
-                            </div>
-                        ))}
-                    </nav>
-                    <div className="border-border text-muted-foreground mt-6 rounded-md border border-dashed px-2 py-2 text-xs font-medium">
-                        + New monitor
-                    </div>
-                </aside>
-                <div className="min-w-0 flex-1">{children}</div>
-            </div>
-        </div>
-    );
-}
-
-function Metric({ label, value }: { label: string; value: string }) {
-    return (
-        <div className="border-border bg-background/55 rounded-md border px-3 py-3">
-            <p className="text-muted-foreground text-[10px] font-semibold">
-                {label}
-            </p>
-            <p className="text-foreground mt-1 text-xl font-semibold">
-                {value}
-            </p>
-        </div>
-    );
-}
-
-function StatusBadge({ status }: { status: string }) {
-    const running = status === "Running";
-
-    return (
-        <span
-            className={`inline-flex h-5 items-center gap-1.5 rounded-md px-2 text-[10px] font-semibold ${
-                running
-                    ? "border border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                    : "border-border bg-muted text-muted-foreground border"
-            }`}
-        >
-            {running ? (
-                <span className="size-1.5 rounded-full bg-emerald-500" />
-            ) : null}
-            {status}
-        </span>
-    );
-}
-
-function MonitorCard({ monitor }: { monitor: (typeof monitors)[number] }) {
-    const running = monitor.status === "Running";
-
-    return (
-        <article className="border-border bg-background/60 hover:border-foreground/20 flex min-h-40 flex-col rounded-md border p-3 transition-colors">
-            <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                    <h3 className="text-foreground truncate text-sm font-semibold">
-                        {monitor.name}
-                    </h3>
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        <StatusBadge status={monitor.status} />
-                        <span className="text-muted-foreground text-[11px]">
-                            {monitor.region}
-                        </span>
-                        <span className="text-muted-foreground inline-flex items-center gap-1 text-[11px]">
-                            <Timer className="size-3" />
-                            {monitor.delay}
-                        </span>
-                    </div>
-                </div>
-                <div className="text-muted-foreground flex gap-1">
-                    <Pencil className="size-3.5" />
-                    <Webhook className="size-3.5" />
-                </div>
-            </div>
-
-            <div className="mt-3 flex flex-wrap gap-1">
-                {monitor.tags.map((tag) => (
-                    <span
-                        key={tag}
-                        className="bg-muted text-muted-foreground rounded-md px-1.5 py-0.5 text-[10px] font-medium"
-                    >
-                        {tag}
-                    </span>
-                ))}
-            </div>
-
-            <div className="text-muted-foreground mt-auto space-y-1.5 pt-4 text-[11px]">
-                <div className="flex items-center gap-1.5">
-                    <Package className="size-3.5" />
-                    <span>
-                        <strong className="text-foreground font-semibold">
-                            {monitor.items}
-                        </strong>{" "}
-                        items found
-                    </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                    <Globe2 className="size-3.5" />
-                    <span>{monitor.proxy}</span>
-                </div>
-            </div>
-
-            <div className="border-border mt-3 flex items-center justify-between border-t pt-3">
-                <span
-                    className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
-                        running
-                            ? "text-amber-600 dark:text-amber-400"
-                            : "text-emerald-600 dark:text-emerald-400"
-                    }`}
-                >
-                    {running ? (
-                        <CirclePause className="size-3.5" />
-                    ) : (
-                        <CirclePlay className="size-3.5" />
-                    )}
-                    {running ? "Pause" : "Resume"}
-                </span>
-                <span className="text-muted-foreground inline-flex items-center gap-1 text-xs font-semibold">
-                    View <ArrowRight className="size-3.5" />
-                </span>
-            </div>
-        </article>
-    );
-}
-
-function DashboardMockup({ compact = false }: { compact?: boolean }) {
-    return (
-        <MockShell
-            compact={compact}
-            className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-700"
-        >
-            <div className="p-4 sm:p-5">
-                <div className="flex items-start justify-between gap-4">
-                    <div>
-                        <p className="text-muted-foreground text-xs font-medium">
-                            Dashboard
-                        </p>
-                        <h2 className="text-foreground mt-2 text-xl font-semibold sm:text-2xl">
-                            Your monitors
-                        </h2>
-                        <p className="text-muted-foreground mt-1 text-xs sm:text-sm">
-                            Create, pause and edit your Vinted searches
-                        </p>
-                    </div>
-                    <div className="hidden items-center gap-2 sm:flex">
-                        <button className="h-8 rounded-md border border-red-500/25 px-3 text-xs font-semibold text-red-600 dark:text-red-400">
-                            Stop all
-                        </button>
-                        <button className="bg-foreground text-background h-8 rounded-md px-3 text-xs font-semibold">
-                            New monitor
-                        </button>
-                    </div>
-                </div>
-
-                <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                    <Metric label="Monitors" value="8" />
-                    <Metric label="Active" value="5" />
-                    <Metric label="Items found" value="7,022" />
-                </div>
-
-                <div className="mt-4 grid gap-3 md:grid-cols-3">
-                    {monitors.map((monitor) => (
-                        <MonitorCard key={monitor.name} monitor={monitor} />
-                    ))}
-                </div>
-            </div>
-        </MockShell>
-    );
-}
-
-function MobileHeroMockup() {
-    return (
-        <div className="landing-card border-border bg-card/90 shadow-foreground/8 overflow-hidden rounded-lg border shadow-2xl">
-            <div className="border-border bg-muted/35 flex items-center justify-between border-b px-3 py-2.5">
-                <div className="flex items-center gap-2">
-                    <LogoMark className="size-6" />
-                    <div>
-                        <p className="text-foreground text-xs font-semibold">
-                            Vintrack
-                        </p>
-                        <p className="text-muted-foreground text-[10px]">
-                            Mobile control
-                        </p>
-                    </div>
-                </div>
-                <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                    <span className="size-1.5 rounded-full bg-emerald-500" />
-                    live
-                </span>
-            </div>
-
-            <div className="p-3">
-                <div className="flex items-start justify-between gap-3">
-                    <div>
-                        <p className="text-muted-foreground text-[11px] font-medium">
-                            Dashboard
-                        </p>
-                        <h2 className="text-foreground mt-1 text-lg font-semibold">
-                            5 monitors active
-                        </h2>
-                    </div>
-                    <button className="bg-foreground text-background h-8 rounded-md px-3 text-xs font-semibold">
-                        New
-                    </button>
-                </div>
-
-                <div className="mt-3 grid min-w-0 grid-cols-3 gap-2">
-                    {[
-                        ["Active", "5"],
-                        ["Found", "7k"],
-                        ["Delay", "1.5s"],
-                    ].map(([label, value]) => (
-                        <div
-                            key={label}
-                            className="border-border bg-background/70 min-w-0 rounded-md border px-2 py-2"
-                        >
-                            <p className="text-muted-foreground text-[9px] font-semibold">
-                                {label}
-                            </p>
-                            <p className="text-foreground mt-1 text-base font-semibold">
-                                {value}
-                            </p>
-                        </div>
-                    ))}
-                </div>
-
-                <div className="mt-3 space-y-2">
-                    {monitors.slice(0, 2).map((monitor) => (
-                        <div
-                            key={monitor.name}
-                            className="border-border bg-background/70 min-w-0 overflow-hidden rounded-md border p-2.5"
-                        >
-                            <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                    <p className="text-foreground truncate text-xs font-semibold">
-                                        {monitor.name}
-                                    </p>
-                                    <div className="text-muted-foreground mt-1 flex items-center gap-1.5 text-[10px]">
-                                        <span>{monitor.region}</span>
-                                        <span className="bg-muted-foreground/40 size-1 rounded-full" />
-                                        <span>{monitor.delay}</span>
-                                    </div>
-                                </div>
-                                <span className="hidden shrink-0 min-[360px]:inline-flex">
-                                    <StatusBadge status={monitor.status} />
-                                </span>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            </div>
         </div>
     );
 }
@@ -603,11 +263,7 @@ function LiveSignalIllustration() {
                     ))}
 
                     <div className="border-border bg-background shadow-foreground/10 relative z-10 w-52 overflow-hidden rounded-lg border shadow-2xl">
-                        <div className="relative h-36 bg-sky-100 dark:bg-sky-950/50">
-                            <div className="from-background/70 absolute inset-x-0 bottom-0 h-16 bg-linear-to-t to-transparent" />
-                            <div className="border-foreground/10 bg-background/45 absolute top-7 left-8 size-16 rounded-full border" />
-                            <div className="bg-background/85 shadow-foreground/5 absolute right-5 bottom-8 h-12 w-24 rotate-[-8deg] rounded-[44%] shadow-lg" />
-                            <div className="bg-background/70 absolute bottom-10 left-13 h-8 w-20 rotate-[8deg] rounded-[44%]" />
+                        <div className="sample-photo relative aspect-square">
                             <div className="absolute top-3 left-3 rounded-md bg-emerald-500 px-2.5 py-1.5 text-[10px] font-semibold text-white">
                                 NEW
                             </div>
@@ -617,7 +273,7 @@ function LiveSignalIllustration() {
                         </div>
                         <div className="p-3.5">
                             <p className="text-foreground truncate text-sm font-semibold">
-                                Nike Dunk Low Grey
+                                Grey low tops
                             </p>
                             <div className="text-muted-foreground mt-2 flex items-center gap-1.5 text-xs">
                                 <span>19:56</span>
@@ -954,27 +610,22 @@ export default async function Home() {
                 }}
             />
 
-            <section className="border-border relative isolate overflow-hidden border-b">
-                <div className="pointer-events-none absolute top-24 right-[max(2rem,calc((100vw-80rem)/2))] -z-10 hidden w-[min(820px,58vw)] md:block">
-                    <DashboardMockup compact />
-                </div>
-                <div className="from-background via-background/95 absolute inset-x-0 bottom-0 -z-10 h-48 bg-linear-to-t to-transparent" />
-                <div className="from-background via-background/95 to-background/10 absolute inset-y-0 left-0 -z-10 w-[72%] bg-linear-to-r dark:w-[68%]" />
-
-                <div className="mx-auto flex min-h-170 max-w-7xl items-start px-4 py-10 sm:px-6 sm:py-24 lg:px-8">
-                    <div className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-3 w-full max-w-md motion-safe:duration-700">
-                        <p className="text-muted-foreground mb-4 flex items-center gap-2 text-xs">
-                            <Globe2 className="size-3.5" />
-                            Free proxy pools in available regions
+            <section className="marketing-hero relative isolate overflow-hidden">
+                <div className="mx-auto grid max-w-7xl items-center gap-8 px-5 py-12 sm:px-6 sm:py-20 lg:min-h-[620px] lg:grid-cols-[1fr_1.05fr] lg:gap-12 lg:px-8">
+                    <div className="max-w-xl">
+                        <p className="eyebrow flex items-center gap-2">
+                            <Radio className="size-4" /> Live listing alerts
                         </p>
-                        <h1 className="text-foreground text-4xl leading-[1.05] font-semibold tracking-tight text-balance sm:text-5xl">
-                            The open-source Vinted monitor for faster finds.
+                        <h1 className="mt-5 text-4xl leading-[1.04] font-semibold tracking-[-0.05em] text-balance sm:text-6xl">
+                            The open-source Vinted monitor for{" "}
+                            <span className="text-emerald-700 dark:text-emerald-400">
+                                faster finds.
+                            </span>
                         </h1>
-                        <p className="text-muted-foreground mt-6 max-w-md text-base leading-8 sm:text-lg">
-                            Create precise searches, watch fresh listings in a
-                            live dashboard, and route matches to Discord or
-                            Telegram. Try the hosted demo or run the complete
-                            stack yourself.
+                        <p className="text-muted-foreground mt-6 max-w-md text-base leading-7 text-pretty sm:text-lg">
+                            Save a search and get notified when a listing
+                            matches your size, price and brand. Follow the live
+                            feed or get alerts in Discord and Telegram.
                         </p>
                         <div className="mt-7 flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
                             <Button asChild size="lg">
@@ -994,24 +645,15 @@ export default async function Home() {
                                 </a>
                             </Button>
                         </div>
-                        <div className="text-muted-foreground mt-6 flex flex-wrap gap-x-5 gap-y-2 text-xs">
-                            <span className="flex items-center gap-1.5">
-                                <Globe2 className="size-3.5" />
-                                Vinted markets in the EU, UK, and US
-                            </span>
-                            <span className="flex items-center gap-1.5">
-                                <CheckCircle2 className="size-3.5" />
-                                No proxy purchase for ready regions
-                            </span>
-                            <span className="flex items-center gap-1.5">
-                                <ShieldCheck className="size-3.5" />
-                                Bring your own proxies anytime
-                            </span>
-                        </div>
-                        <div className="mt-8 md:hidden">
-                            <MobileHeroMockup />
-                        </div>
+                        <p className="text-muted-foreground mt-5 flex items-center gap-2 text-xs">
+                            <Globe2 className="size-4" /> Vinted markets in the
+                            EU, UK and US
+                        </p>
                     </div>
+                    <ListingPreview />
+                </div>
+                <div className="mx-auto max-w-7xl px-4 pb-14 sm:px-6 sm:pb-20 lg:px-8">
+                    <DashboardPreview />
                 </div>
             </section>
 
@@ -1079,7 +721,7 @@ export default async function Home() {
                         {features.map((feature) => (
                             <article
                                 key={feature.title}
-                                className="border-border hover:bg-card/70 rounded-lg border-t p-5 transition-colors sm:border"
+                                className="surface bg-card rounded-xl border p-5"
                             >
                                 <feature.icon className="text-foreground mb-4 size-5" />
                                 <h3 className="text-foreground text-sm font-semibold">

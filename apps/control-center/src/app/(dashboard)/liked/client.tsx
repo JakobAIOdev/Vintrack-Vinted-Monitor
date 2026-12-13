@@ -1,5 +1,6 @@
 "use client";
 
+import { LinkAccountPrompt } from "@/components/account/link-account-prompt";
 import { useEffect, useState, useCallback } from "react";
 import {
     ItemCard,
@@ -10,7 +11,6 @@ import { useVintedAccount } from "@/components/account-provider";
 import { toast } from "sonner";
 import { Heart, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 interface VintedFavItem {
@@ -115,8 +115,8 @@ export function LikedClient() {
     if (accountLoading) {
         return (
             <div className="space-y-6">
-                <div className="bg-muted h-10 w-48 animate-pulse rounded-lg" />
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                <div className="ui-skeleton h-10 w-48 rounded-lg" />
+                <div className="listing-grid">
                     {Array.from({ length: 8 }).map((_, i) => (
                         <ItemCardSkeleton key={i} />
                     ))}
@@ -127,21 +127,11 @@ export function LikedClient() {
 
     if (!linked) {
         return (
-            <div className="flex h-[60vh] flex-col items-center justify-center px-4 text-center">
-                <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-blue-500/10 text-blue-500">
-                    <Heart className="h-8 w-8" />
-                </div>
-                <h2 className="text-2xl font-semibold tracking-tight">
-                    Vinted Account Not Linked
-                </h2>
-                <p className="text-muted-foreground mt-1.5 max-w-sm">
-                    Connect your Vinted account in the settings to view and
-                    manage your liked items directly from Vintrack.
-                </p>
-                <Button asChild className="mt-6">
-                    <Link href="/account">Go to Account Settings</Link>
-                </Button>
-            </div>
+            <LinkAccountPrompt
+                title="Liked Items"
+                icon={Heart}
+                description="View your favorites and manage likes from the live feed."
+            />
         );
     }
 
@@ -154,7 +144,7 @@ export function LikedClient() {
                     </h1>
                     <p className="text-muted-foreground mt-0.5 text-sm">
                         {pagination
-                            ? `${pagination.total_pages} items found`
+                            ? `${pagination.total_entries} items found`
                             : "Manage your Vinted favorites."}
                     </p>
                 </div>
@@ -178,13 +168,13 @@ export function LikedClient() {
             </div>
 
             {loading && items.length === 0 ? (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                <div className="listing-grid">
                     {Array.from({ length: 8 }).map((_, i) => (
                         <ItemCardSkeleton key={i} />
                     ))}
                 </div>
             ) : items.length > 0 ? (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                <div className="listing-grid">
                     {items.map((item) => (
                         <ItemCard key={item.id} item={item} />
                     ))}
@@ -197,7 +187,7 @@ export function LikedClient() {
                             ? "No more items on this page"
                             : "No liked items found"}
                     </p>
-                    <p className="text-muted-foreground/60 text-xs">
+                    <p className="text-muted-foreground text-xs">
                         {page > 1
                             ? "Try going back to the previous page."
                             : "Your Vinted favorites will appear here."}
@@ -218,6 +208,7 @@ export function LikedClient() {
             {pagination && pagination.total_pages > 1 && (
                 <div className="mt-8 flex items-center justify-center gap-4">
                     <Button
+                        aria-label="Previous page"
                         variant="outline"
                         size="icon"
                         onClick={() => setPage((p) => Math.max(1, p - 1))}
@@ -229,6 +220,7 @@ export function LikedClient() {
                         Page {page} of {pagination.total_pages}
                     </span>
                     <Button
+                        aria-label="Next page"
                         variant="outline"
                         size="icon"
                         onClick={() =>

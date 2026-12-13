@@ -207,7 +207,12 @@ test.describe("first monitor onboarding", () => {
         await expect(
             page.getByRole("heading", { name: "Nike Dunk Low" }),
         ).toBeVisible();
-        await expect(page.getByText("Keywords: Dunk Low")).toBeVisible();
+        await expect(
+            page
+                .getByRole("main")
+                .locator(".monitor-details")
+                .getByText("Dunk Low", { exact: true }),
+        ).toBeVisible();
         await expect(page.getByText("Free Proxy Pool")).toBeVisible();
         const presetMonitor = await db.monitors.findFirst({
             where: { userId: "e2e-user", name: "Nike Dunk Low" },

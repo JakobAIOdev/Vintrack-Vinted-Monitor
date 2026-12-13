@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ElementType } from "react";
+import {
+    createContext,
+    useContext,
+    useEffect,
+    type ReactNode,
+    useState,
+    type ElementType,
+} from "react";
 import {
     AlertTriangle,
     CheckCircle2,
@@ -274,6 +281,70 @@ export function MonitorLifecycleStatus({
     );
 }
 
+type HealthMap = Record<number, MonitorHealth>;
+const HealthContext = createContext<HealthMap>({});
+
+function useHealthMap(enabled: boolean) {
+    const [health, setHealth] = useState<HealthMap>({});
+    useEffect(() => {
+        if (!enabled) return;
+        let timer: number;
+        let request: AbortController | undefined;
+        async function refresh() {
+            const controller = new AbortController();
+            request = controller;
+            try {
+                const response = await fetch("/api/monitors/health", {
+                    cache: "no-store",
+                    signal: controller.signal,
+                });
+                if (response.ok) {
+                    const data: HealthMap = await response.json();
+                    if (!controller.signal.aborted) setHealth(data);
+                }
+            } catch {
+                // Keep the last known state until the next successful check.
+            } finally {
+                if (!controller.signal.aborted)
+                    timer = window.setTimeout(refresh, 10_000);
+            }
+        }
+        function sync() {
+            window.clearTimeout(timer);
+            request?.abort();
+            if (!document.hidden) timer = window.setTimeout(refresh, 0);
+        }
+        sync();
+        document.addEventListener("visibilitychange", sync);
+        return () => {
+            document.removeEventListener("visibilitychange", sync);
+            window.clearTimeout(timer);
+            request?.abort();
+        };
+    }, [enabled]);
+    return health;
+}
+
+// Keep polling updates local to the status indicators, outside the dashboard render.
+export function MonitorHealthProvider({
+    enabled,
+    children,
+}: {
+    enabled: boolean;
+    children: ReactNode;
+}) {
+    const health = useHealthMap(enabled);
+    return (
+        <HealthContext.Provider value={health}>
+            {children}
+        </HealthContext.Provider>
+    );
+}
+
+export function useMonitorHealth(monitorId: number) {
+    return useContext(HealthContext)[monitorId];
+}
+
 export function ProxyHealthCard({
     monitorId,
     className,
@@ -281,29 +352,7 @@ export function ProxyHealthCard({
     monitorId: number;
     className?: string;
 }) {
-    const [health, setHealth] = useState<MonitorHealth | null>(null);
-
-    const fetchHealth = useCallback(async () => {
-        try {
-            const res = await fetch("/api/monitors/health", {
-                cache: "no-store",
-            });
-            if (res.ok) {
-                const data = await res.json();
-                setHealth(data[monitorId] || null);
-            }
-        } catch {}
-    }, [monitorId]);
-
-    useEffect(() => {
-        const timeout = window.setTimeout(fetchHealth, 0);
-        const interval = window.setInterval(fetchHealth, 10_000);
-        return () => {
-            window.clearTimeout(timeout);
-            window.clearInterval(interval);
-        };
-    }, [fetchHealth]);
-
+    const health = useHealthMap(true)[monitorId];
     return (
         <MonitorRuntimeStatus health={health} compact className={className} />
     );

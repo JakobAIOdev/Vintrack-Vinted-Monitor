@@ -44,7 +44,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CompactSearch } from "@/components/compact-search";
+import { SearchField } from "@/components/search-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -763,13 +763,16 @@ function OverviewMetric({
     iconClassName: string;
 }) {
     return (
-        <div className="bg-card min-w-0 px-4 py-3">
+        <div className="bg-card min-w-0 p-4">
             <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                    <p className="text-muted-foreground text-[11px] font-medium uppercase">
+                    <p className="text-muted-foreground text-xs font-medium">
                         {label}
                     </p>
-                    <p className="mt-1 text-xl font-semibold tabular-nums">
+                    <p
+                        key={value}
+                        className="number-pop mt-1 text-2xl font-semibold tracking-tight tabular-nums"
+                    >
                         {value}
                     </p>
                 </div>
@@ -3172,6 +3175,12 @@ export function AdminClient({
                     <div>
                         <h1 className="text-2xl font-semibold tracking-tight">
                             Admin Panel
+                            <span
+                                aria-hidden="true"
+                                className="text-muted-foreground ml-2 text-lg font-medium tracking-tight"
+                            >
+                                / {activePrimaryDefinition.label}
+                            </span>
                         </h1>
                         <p className="text-muted-foreground mt-1 text-sm">
                             {activePrimaryDefinition.description}
@@ -3241,7 +3250,7 @@ export function AdminClient({
                         event.target.value as AdminPrimaryTab["value"],
                     )
                 }
-                className="border-input bg-card focus-visible:ring-ring h-8 w-full min-w-0 rounded-md border px-2 text-sm focus-visible:ring-2 focus-visible:outline-none md:hidden"
+                className="border-input bg-card focus-visible:ring-ring h-11 w-full min-w-0 rounded-lg border px-3 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none md:hidden"
             >
                 {ADMIN_PRIMARY_TABS.map((tab) => (
                     <option key={tab.value} value={tab.value}>
@@ -3252,7 +3261,7 @@ export function AdminClient({
 
             <nav
                 aria-label="Admin sections"
-                className="border-border/70 bg-card hidden flex-wrap gap-0.5 rounded-md border p-0.5 md:flex"
+                className="surface bg-card/95 hidden flex-wrap gap-1 rounded-xl border p-1 backdrop-blur-xl md:flex xl:sticky xl:top-14 xl:z-20"
             >
                 {ADMIN_PRIMARY_TABS.map((tab) => {
                     const Icon = tab.icon;
@@ -3264,7 +3273,7 @@ export function AdminClient({
                             ref={isActive ? activeTabButtonRef : undefined}
                             href={tab.route}
                             aria-current={isActive ? "page" : undefined}
-                            className={`focus-visible:ring-ring flex min-h-8 items-center justify-center gap-1.5 rounded px-3 py-1 text-[13px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none ${
+                            className={`focus-visible:ring-ring flex min-h-9 flex-auto items-center justify-center gap-2 rounded-lg px-3 py-1 text-[13px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none ${
                                 isActive
                                     ? "bg-primary text-primary-foreground"
                                     : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -3281,7 +3290,7 @@ export function AdminClient({
                 <div
                     role="group"
                     aria-label="Admin views"
-                    className="border-border/70 bg-card flex w-fit max-w-full flex-wrap gap-0.5 rounded-md border p-0.5"
+                    className="flex max-w-full flex-wrap gap-1 border-b pb-2"
                 >
                     {activePrimaryDefinition.sections.map((section) => {
                         const definition = ADMIN_TABS.find(
@@ -3293,7 +3302,8 @@ export function AdminClient({
                                 type="button"
                                 size="sm"
                                 aria-pressed={activeTab === section}
-                                className="h-auto min-h-8 px-3 py-1 text-[13px]"
+                                disabled={!isNavigationReady}
+                                className="aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground h-auto min-h-8 px-3 py-1 text-[13px]"
                                 variant={
                                     activeTab === section ? "default" : "ghost"
                                 }
@@ -3470,9 +3480,9 @@ export function AdminClient({
 
             {activeTab === "overview" ? (
                 <>
-                    <div className="border-border/60 bg-card flex flex-col gap-3 rounded-lg border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div>
-                            <p className="text-sm font-semibold">
+                            <p className="text-base font-semibold">
                                 Live system overview
                             </p>
                             <p className="text-muted-foreground mt-0.5 text-xs">
@@ -3514,7 +3524,7 @@ export function AdminClient({
                             </Button>
                         </div>
                     </div>
-                    <div className="border-border/60 bg-border/60 grid gap-px overflow-hidden rounded-lg border sm:grid-cols-2 xl:grid-cols-5">
+                    <div className="surface bg-border grid gap-px overflow-hidden rounded-xl border min-[370px]:grid-cols-2 xl:grid-cols-5 min-[370px]:max-xl:[&>div:last-child]:col-span-2">
                         <OverviewMetric
                             label="Total users"
                             value={totalUsers}
@@ -4581,7 +4591,10 @@ export function AdminClient({
                             <label className="border-border/60 bg-background/50 flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-medium">
                                 <input
                                     type="checkbox"
-                                    disabled={isSavingPriceWatchInterval}
+                                    disabled={
+                                        !isNavigationReady ||
+                                        isSavingPriceWatchInterval
+                                    }
                                     checked={inactivePolicyDraft.enabled}
                                     onChange={(event) =>
                                         setInactivePolicyDraft((current) => ({
@@ -4798,7 +4811,7 @@ export function AdminClient({
                                 </p>
                             </div>
                             <div className="flex w-full flex-col gap-2 sm:flex-row lg:max-w-xl">
-                                <CompactSearch
+                                <SearchField
                                     value={monitorSearchQuery}
                                     onChange={(value) => {
                                         setMonitorSearchQuery(value);
@@ -5126,13 +5139,14 @@ export function AdminClient({
                             </p>
                         </div>
                         <div className="flex w-full flex-col gap-2 sm:flex-row lg:max-w-xl">
-                            <CompactSearch
+                            <SearchField
                                 value={searchQuery}
                                 onChange={(value) => {
                                     setSearchQuery(value);
                                     setUserPage(1);
                                 }}
                                 label="Search members"
+                                disabled={!isNavigationReady}
                                 placeholder="Search name, email, role or Discord ID"
                                 clearLabel="Clear member search"
                                 className="flex-1"
@@ -5558,7 +5572,10 @@ export function AdminClient({
                                     </Label>
                                     <select
                                         id="shared-minimum"
-                                        disabled={isSavingPriceWatchInterval}
+                                        disabled={
+                                            !isNavigationReady ||
+                                            isSavingPriceWatchInterval
+                                        }
                                         value={
                                             priceWatchRuntimeDraft.sharedMinimumSeconds
                                         }
@@ -5593,7 +5610,10 @@ export function AdminClient({
                                     </Label>
                                     <select
                                         id="personal-minimum"
-                                        disabled={isSavingPriceWatchInterval}
+                                        disabled={
+                                            !isNavigationReady ||
+                                            isSavingPriceWatchInterval
+                                        }
                                         value={
                                             priceWatchRuntimeDraft.personalMinimumSeconds
                                         }
@@ -5634,7 +5654,10 @@ export function AdminClient({
                                         type="number"
                                         min={1}
                                         max={300}
-                                        disabled={isSavingPriceWatchInterval}
+                                        disabled={
+                                            !isNavigationReady ||
+                                            isSavingPriceWatchInterval
+                                        }
                                         value={
                                             priceWatchRuntimeDraft.sharedMaxRpm
                                         }
@@ -5659,7 +5682,10 @@ export function AdminClient({
                                         type="number"
                                         min={1}
                                         max={10}
-                                        disabled={isSavingPriceWatchInterval}
+                                        disabled={
+                                            !isNavigationReady ||
+                                            isSavingPriceWatchInterval
+                                        }
                                         value={
                                             priceWatchRuntimeDraft.personalMaxRpmPerProxy
                                         }
@@ -5680,7 +5706,10 @@ export function AdminClient({
                             <div className="flex justify-end">
                                 <Button
                                     onClick={handleSavePriceWatchRuntime}
-                                    disabled={isSavingPriceWatchInterval}
+                                    disabled={
+                                        !isNavigationReady ||
+                                        isSavingPriceWatchInterval
+                                    }
                                 >
                                     {isSavingPriceWatchInterval
                                         ? "Saving…"
@@ -6392,20 +6421,14 @@ export function AdminClient({
                                     </p>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <div className="relative min-w-[220px] flex-1 sm:flex-none">
-                                        <Search className="text-muted-foreground absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
-                                        <Input
-                                            aria-label="Search operation logs"
-                                            value={logSearchQuery}
-                                            onChange={(event) =>
-                                                setLogSearchQuery(
-                                                    event.target.value,
-                                                )
-                                            }
-                                            placeholder="Search logs..."
-                                            className="h-8 pl-8 text-xs sm:w-56"
-                                        />
-                                    </div>
+                                    <SearchField
+                                        label="Search operation logs"
+                                        clearLabel="Clear log search"
+                                        placeholder="Search logs"
+                                        value={logSearchQuery}
+                                        onChange={setLogSearchQuery}
+                                        className="sm:w-64"
+                                    />
                                     <div className="flex flex-wrap gap-1">
                                         {ADMIN_OPERATION_FILTERS.map(
                                             (filter) => (

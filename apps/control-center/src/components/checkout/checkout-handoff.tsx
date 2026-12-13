@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
+import { LogoMark } from "@/components/logo-mark";
 import { Loader2, ShoppingCart, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -158,16 +159,26 @@ export function CheckoutHandoff({
 
     return (
         <main className="mx-auto flex min-h-screen max-w-lg items-center px-5 py-10">
-            <section className="bg-card w-full space-y-5 rounded-2xl border p-6 shadow-sm">
+            <section className="auth-panel bg-card w-full min-w-0 space-y-5 rounded-2xl border p-6 [overflow-wrap:anywhere] shadow-xl shadow-slate-950/5">
                 <Link
                     href="/dashboard"
-                    className="text-muted-foreground text-sm font-semibold"
+                    className="flex items-center gap-2 border-b pb-4 text-base font-semibold"
                 >
+                    <LogoMark className="size-7" />
                     Vintrack
                 </Link>
                 <div className="flex items-center gap-3">
                     <ShoppingCart className="text-primary size-6" />
-                    <h1 className="text-2xl font-semibold">
+                    <h1
+                        key={
+                            failure
+                                ? "error"
+                                : result
+                                  ? "result"
+                                  : String(running)
+                        }
+                        className="number-pop text-2xl font-semibold tracking-tight"
+                    >
                         {failure
                             ? failure.interrupted
                                 ? "Checkout was interrupted"

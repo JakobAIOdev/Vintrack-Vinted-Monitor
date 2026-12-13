@@ -719,7 +719,7 @@ export function AccountClient({
                     </div>
                 </CardHeader>
                 <CardContent className="space-y-3 p-4">
-                    <dl className="border-border/70 bg-muted/20 flex flex-wrap gap-x-6 gap-y-3 rounded-lg border px-3 py-2.5">
+                    <dl className="bg-muted/45 grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-4 rounded-lg p-4">
                         {[
                             [
                                 "Browser",
@@ -1252,9 +1252,9 @@ export function AccountClient({
             {status.linked ? (
                 <Card className="border-border/70 gap-0 overflow-hidden py-0 shadow-sm">
                     <details className="group">
-                        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium">
+                        <summary className="hover:bg-muted/40 flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-4 text-sm font-medium after:content-['＋'] group-open:after:content-['−']">
                             Manual repair
-                            <span className="text-muted-foreground text-xs font-normal group-open:hidden">
+                            <span className="text-muted-foreground ml-auto text-xs font-normal group-open:hidden">
                                 Optional
                             </span>
                         </summary>
@@ -1315,9 +1315,9 @@ export function AccountClient({
             ) : (
                 <Card className="border-border/70 gap-0 overflow-hidden py-0 shadow-sm">
                     <details className="group">
-                        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium">
+                        <summary className="hover:bg-muted/40 flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-4 text-sm font-medium after:content-['＋'] group-open:after:content-['−']">
                             Manual token link
-                            <span className="text-muted-foreground text-xs font-normal group-open:hidden">
+                            <span className="text-muted-foreground ml-auto text-xs font-normal group-open:hidden">
                                 Fallback
                             </span>
                         </summary>

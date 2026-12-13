@@ -324,7 +324,7 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
                 steps: [
                     {
                         title: "Open Dashboard settings",
-                        detail: "Use the gear button on the monitor dashboard and find the Telegram connection controls.",
+                        detail: "Use the gear button on the monitor dashboard, then select Telegram.",
                     },
                     {
                         title: "Generate a connection code",
@@ -354,7 +354,7 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
                 steps: [
                     {
                         title: "Open Dashboard settings",
-                        detail: "Find the Discord and Telegram message-style controls.",
+                        detail: "Under Alerts, find the Discord and Telegram message-style controls.",
                     },
                     {
                         title: "Choose a style for each channel",

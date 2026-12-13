@@ -1,7 +1,7 @@
 "use client";
 
+import { LinkAccountPrompt } from "@/components/account/link-account-prompt";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import Image from "next/image";
 import { toast } from "sonner";
 import {
@@ -193,37 +193,27 @@ export function YourListingsClient() {
     if (accountLoading) {
         return (
             <div className="space-y-6">
-                <div className="bg-muted h-10 w-48 animate-pulse rounded-lg" />
+                <div className="ui-skeleton h-10 w-48 rounded-lg" />
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                     {Array.from({ length: 4 }).map((_, index) => (
                         <div
                             key={index}
-                            className="bg-muted/30 h-32 animate-pulse rounded-xl border"
+                            className="ui-skeleton h-32 rounded-xl border"
                         />
                     ))}
                 </div>
-                <div className="bg-muted/30 h-96 animate-pulse rounded-xl border" />
+                <div className="ui-skeleton h-96 rounded-xl border" />
             </div>
         );
     }
 
     if (!linked) {
         return (
-            <div className="flex h-[60vh] flex-col items-center justify-center px-4 text-center">
-                <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-blue-500/10 text-blue-500">
-                    <Store className="h-8 w-8" />
-                </div>
-                <h2 className="text-2xl font-semibold tracking-tight">
-                    Vinted Account Not Linked
-                </h2>
-                <p className="text-muted-foreground mt-1.5 max-w-sm">
-                    Link your Vinted account first to load and manage your own
-                    listings.
-                </p>
-                <Button asChild className="mt-6">
-                    <Link href="/account">Go to Account Settings</Link>
-                </Button>
-            </div>
+            <LinkAccountPrompt
+                title="Your Listings"
+                icon={Store}
+                description="See your listings, views and favorites in one place."
+            />
         );
     }
 
@@ -235,8 +225,7 @@ export function YourListingsClient() {
                         Your Listings
                     </h1>
                     <p className="text-muted-foreground mt-0.5 text-sm">
-                        Track your own Vinted listings and review the core
-                        performance metrics in one place.
+                        Review views and favorites for your Vinted listings.
                     </p>
                 </div>
                 <Button
@@ -253,65 +242,51 @@ export function YourListingsClient() {
                 </Button>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                <Card>
-                    <CardHeader className="pb-3">
-                        <CardDescription>Total Listings</CardDescription>
-                        <CardTitle className="text-3xl">
-                            {pagination?.total_entries ?? items.length}
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="text-muted-foreground flex items-center gap-2 text-sm">
-                        <Layers3 className="h-4 w-4" />
-                        {totals.live} currently live
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="pb-3">
-                        <CardDescription>Total Views</CardDescription>
-                        <CardTitle className="text-3xl">
-                            {totals.views}
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="text-muted-foreground flex items-center gap-2 text-sm">
-                        <Eye className="h-4 w-4" />
-                        Views on this page
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="pb-3">
-                        <CardDescription>Total Favorites</CardDescription>
-                        <CardTitle className="text-3xl">
-                            {totals.favorites}
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="text-muted-foreground flex items-center gap-2 text-sm">
-                        <Heart className="h-4 w-4" />
-                        Likes on this page
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader className="pb-3">
-                        <CardDescription>Avg. Views</CardDescription>
-                        <CardTitle className="text-3xl">
-                            {items.length > 0
-                                ? Math.round(totals.views / items.length)
-                                : 0}
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="text-muted-foreground flex items-center gap-2 text-sm">
-                        <Eye className="h-4 w-4" />
-                        Per listing on this page
-                    </CardContent>
-                </Card>
+            <div className="surface bg-border grid gap-px overflow-hidden rounded-xl border min-[360px]:grid-cols-2 xl:grid-cols-4">
+                {[
+                    {
+                        icon: Layers3,
+                        label: "All listings",
+                        value: pagination?.total_entries ?? items.length,
+                    },
+                    {
+                        icon: Store,
+                        label: "Live on this page",
+                        value: totals.live,
+                    },
+                    {
+                        icon: Eye,
+                        label: "Views on this page",
+                        value: totals.views,
+                    },
+                    {
+                        icon: Heart,
+                        label: "Likes on this page",
+                        value: totals.favorites,
+                    },
+                ].map(({ icon: Icon, label, value }) => (
+                    <div key={label} className="bg-card p-4">
+                        <div className="text-muted-foreground flex items-center gap-2 text-xs font-medium">
+                            <Icon className="size-4 shrink-0" />
+                            {label}
+                        </div>
+                        <p
+                            key={value}
+                            className="number-pop mt-2 text-2xl font-semibold tracking-tight tabular-nums"
+                        >
+                            {value}
+                        </p>
+                    </div>
+                ))}
             </div>
 
             <Card className="overflow-hidden py-0">
                 <CardHeader className="border-b py-5">
                     <CardTitle>Inventory Overview</CardTitle>
                     <CardDescription>
-                        Review price, engagement, upload age, and jump straight
-                        to the live Vinted listing.
+                        {items.length
+                            ? `${Math.round(totals.views / items.length)} views per listing on this page`
+                            : "Your Vinted listings and their latest activity."}
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="p-0">
@@ -320,13 +295,13 @@ export function YourListingsClient() {
                             {Array.from({ length: 6 }).map((_, index) => (
                                 <div
                                     key={index}
-                                    className="bg-muted/40 h-16 animate-pulse rounded-lg"
+                                    className="ui-skeleton h-16 rounded-lg"
                                 />
                             ))}
                         </div>
                     ) : items.length > 0 ? (
-                        <Table>
-                            <TableHeader>
+                        <Table className="max-lg:block">
+                            <TableHeader className="max-lg:sr-only">
                                 <TableRow>
                                     <TableHead>Listing</TableHead>
                                     <TableHead>Status</TableHead>
@@ -339,16 +314,19 @@ export function YourListingsClient() {
                                     </TableHead>
                                 </TableRow>
                             </TableHeader>
-                            <TableBody>
+                            <TableBody className="max-lg:block">
                                 {items.map((item) => {
                                     const state = getListingState(item);
                                     const image = item.photos?.[0]?.url;
 
                                     return (
-                                        <TableRow key={item.id}>
-                                            <TableCell className="min-w-[320px]">
+                                        <TableRow
+                                            key={item.id}
+                                            className="max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-x-3 max-lg:gap-y-2 max-lg:p-4 max-lg:[&>td]:p-0"
+                                        >
+                                            <TableCell className="min-w-0 max-lg:w-full lg:max-w-72">
                                                 <div className="flex items-center gap-3">
-                                                    <div className="bg-muted h-14 w-14 overflow-hidden rounded-lg">
+                                                    <div className="bg-muted size-14 shrink-0 overflow-hidden rounded-lg">
                                                         {image ? (
                                                             <Image
                                                                 src={image}
@@ -390,19 +368,36 @@ export function YourListingsClient() {
                                                     )}
                                                 </div>
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell className="text-muted-foreground text-xs">
+                                                <span className="lg:hidden">
+                                                    Uploaded{" "}
+                                                </span>
                                                 {formatTimeSinceUpload(item)}
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell className="font-semibold max-lg:ml-auto">
                                                 {formatMoney(item.price)}
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell className="max-lg:inline-flex max-lg:items-center max-lg:gap-1">
+                                                <Eye
+                                                    aria-hidden="true"
+                                                    className="text-muted-foreground size-4 lg:hidden"
+                                                />
+                                                <span className="sr-only lg:hidden">
+                                                    Views{" "}
+                                                </span>
                                                 {item.view_count ?? 0}
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell className="max-lg:inline-flex max-lg:items-center max-lg:gap-1">
+                                                <Heart
+                                                    aria-hidden="true"
+                                                    className="text-muted-foreground size-4 lg:hidden"
+                                                />
+                                                <span className="sr-only lg:hidden">
+                                                    Favorites{" "}
+                                                </span>
                                                 {item.favourite_count ?? 0}
                                             </TableCell>
-                                            <TableCell className="text-right">
+                                            <TableCell className="text-right max-lg:ml-auto">
                                                 <Button
                                                     variant="outline"
                                                     size="sm"
@@ -438,6 +433,7 @@ export function YourListingsClient() {
             {pagination && pagination.total_pages > 1 ? (
                 <div className="flex items-center justify-center gap-4">
                     <Button
+                        aria-label="Previous page"
                         variant="outline"
                         size="icon"
                         onClick={() =>
@@ -451,6 +447,7 @@ export function YourListingsClient() {
                         Page {page} of {pagination.total_pages}
                     </span>
                     <Button
+                        aria-label="Next page"
                         variant="outline"
                         size="icon"
                         onClick={() =>

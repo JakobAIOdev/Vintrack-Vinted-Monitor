@@ -37,7 +37,7 @@ export function GuideNavigation({
             </div>
             <nav
                 aria-label="Guide topics"
-                className="border-border hidden flex-wrap gap-x-6 border-b md:flex"
+                className="surface bg-card hidden flex-wrap gap-1 rounded-xl border p-1 md:flex"
             >
                 {items.map((item) => (
                     <Link
@@ -45,10 +45,10 @@ export function GuideNavigation({
                         href={item.href}
                         aria-current={item.active ? "page" : undefined}
                         className={cn(
-                            "focus-visible:ring-ring -mb-px inline-flex min-h-12 items-center border-b-2 px-1 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none",
+                            "focus-visible:ring-ring inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none",
                             item.active
-                                ? "border-foreground text-foreground"
-                                : "text-muted-foreground hover:text-foreground border-transparent",
+                                ? "bg-primary text-primary-foreground"
+                                : "text-muted-foreground hover:text-foreground hover:bg-muted",
                         )}
                     >
                         {item.label}

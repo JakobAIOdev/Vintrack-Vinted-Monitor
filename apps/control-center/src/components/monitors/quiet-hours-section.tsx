@@ -117,6 +117,7 @@ export function QuietHoursSection({
 
     return (
         <FormSection
+            id="monitor-quiet-hours"
             compact={compact}
             title="Quiet Hours"
             description="Reduce proxy usage and alerts during a daily low-activity window."
