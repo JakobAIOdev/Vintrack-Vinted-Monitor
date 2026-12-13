@@ -118,6 +118,7 @@ function ItemCardComponent({
         setOfferOpen(false);
     }
 
+    const title = item.title || "Untitled";
     const allImages = item.image_url
         ? [item.image_url, ...(item.extra_images || [])]
         : [];
@@ -404,7 +405,18 @@ function ItemCardComponent({
                         className="text-foreground line-clamp-2 min-w-0 text-sm leading-snug font-semibold [overflow-wrap:anywhere]"
                         title={item.title || ""}
                     >
-                        {item.title || "Untitled"}
+                        {item.url ? (
+                            <a
+                                href={item.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="underline-offset-2 hover:underline focus-visible:underline"
+                            >
+                                {title}
+                            </a>
+                        ) : (
+                            title
+                        )}
                     </h3>
                     <div className="listing-prices max-w-[48%] shrink-0 text-right [overflow-wrap:anywhere]">
                         <p className="text-foreground text-base font-semibold tabular-nums">

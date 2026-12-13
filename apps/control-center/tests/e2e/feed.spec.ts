@@ -113,15 +113,17 @@ test.describe("dashboard feed", () => {
         const listing = nikeCard.getByRole("link", {
             name: "Open listing",
         });
-        await expect(listing).toHaveAttribute(
-            "href",
-            "https://www.vinted.de/items/990001-nike-dunk-low-retro",
-        );
-        await expect(listing).toHaveAttribute("target", "_blank");
-        await expect(listing).toBeVisible();
-        await expect(
-            nikeCard.getByRole("heading", { name: "E2E Nike Dunk Low Retro" }),
-        ).toBeVisible();
+        const titleLink = nikeCard
+            .getByRole("heading")
+            .getByRole("link", { name: "E2E Nike Dunk Low Retro" });
+        for (const link of [listing, titleLink]) {
+            await expect(link).toHaveAttribute(
+                "href",
+                "https://www.vinted.de/items/990001-nike-dunk-low-retro",
+            );
+            await expect(link).toHaveAttribute("target", "_blank");
+            await link.click({ trial: true });
+        }
         await expect(nikeCard.getByText("Nike", { exact: true })).toBeVisible();
         await expect(nikeCard.getByText("42", { exact: true })).toBeVisible();
         await expect(nikeCard.getByText("🇩🇪 DE")).toBeVisible();
