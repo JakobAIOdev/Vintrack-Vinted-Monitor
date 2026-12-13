@@ -314,6 +314,43 @@ function ItemCardComponent({
         }
     };
 
+    const listingHeader = (
+        <>
+            <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 [overflow-wrap:anywhere] tabular-nums">
+                    <p className="listing-price text-xl leading-6 font-semibold tracking-tight">
+                        {item.price || "—"}
+                    </p>
+                    {hasDifferentTotalPrice && (
+                        <p className="text-muted-foreground text-xs">
+                            {item.total_price} total
+                        </p>
+                    )}
+                </div>
+                {item.url && (
+                    <span className="listing-link inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 text-xs font-semibold text-emerald-800 transition-colors group-hover/listing:bg-emerald-500/20 dark:text-emerald-300">
+                        <span>
+                            <span className="listing-link-prefix">
+                                View on{" "}
+                            </span>
+                            Vinted
+                        </span>
+                        <ExternalLink
+                            aria-hidden="true"
+                            className="size-3.5 transition-transform group-hover/listing:-translate-y-0.5"
+                        />
+                    </span>
+                )}
+            </div>
+            <h3
+                className="mt-1 line-clamp-2 text-base leading-5 font-medium [overflow-wrap:anywhere] underline-offset-2 group-hover/listing:underline"
+                title={item.title || ""}
+            >
+                {item.title || "Untitled"}
+            </h3>
+        </>
+    );
+
     return (
         <div
             data-testid="item-card"
@@ -321,7 +358,7 @@ function ItemCardComponent({
                 item.isLive ? "ring-2 ring-emerald-500/50" : ""
             }`}
         >
-            <div className="listing-media bg-muted relative aspect-5/4 max-h-60 w-full overflow-hidden">
+            <div className="listing-media bg-muted relative aspect-6/5 max-h-72 w-full overflow-hidden">
                 {item.image_url ? (
                     <button
                         type="button"
@@ -387,64 +424,41 @@ function ItemCardComponent({
                 )}
             </div>
 
-            <div className="listing-info flex min-w-0 flex-1 flex-col px-3 py-2.5">
-                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums">
-                    <p className="text-base font-semibold tracking-tight">
-                        {item.price || "—"}
-                    </p>
-                    {hasDifferentTotalPrice && (
-                        <p className="text-muted-foreground text-xs">
-                            {item.total_price} total
-                        </p>
-                    )}
-                </div>
-                <h3
-                    className="text-sm leading-5 font-medium"
-                    title={item.title || ""}
-                >
-                    {item.url ? (
-                        <a
-                            href={item.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="group/title flex items-center gap-1.5 rounded-sm underline-offset-2 hover:text-emerald-700 hover:underline dark:hover:text-emerald-400"
-                            title="Open on Vinted"
-                        >
-                            <span className="truncate">
-                                {item.title || "Untitled"}
-                            </span>
-                            <ExternalLink
-                                aria-hidden="true"
-                                className="text-muted-foreground size-3.5 shrink-0 transition-transform group-hover/title:-translate-y-0.5"
-                            />
-                        </a>
-                    ) : (
-                        <span className="block truncate">
-                            {item.title || "Untitled"}
-                        </span>
-                    )}
-                </h3>
-                <div className="mt-1.5 mb-1 flex flex-wrap gap-1 empty:hidden">
+            <div className="listing-info flex min-w-0 flex-1 flex-col px-4 py-3">
+                {item.url ? (
+                    <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group/listing focus-visible:ring-ring block rounded-md focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+                        aria-label={`View on Vinted: ${item.title || "Untitled"}`}
+                    >
+                        {listingHeader}
+                    </a>
+                ) : (
+                    listingHeader
+                )}
+                <div className="mt-2 mb-1 flex flex-wrap items-center gap-1.5 empty:hidden">
                     {item.brand && (
-                        <span className="border-border/60 bg-muted/40 text-foreground flex h-5 max-w-full items-center truncate rounded-md border px-1.5 text-[10px] font-medium">
+                        <span className="border-border/60 bg-muted/40 text-foreground flex h-5.5 max-w-full items-center truncate rounded-md border px-1.5 text-[11px] font-medium">
                             {item.brand}
                         </span>
                     )}
                     {item.size && (
                         <Badge
                             variant="secondary"
-                            className="h-5 rounded-md border border-sky-200 bg-sky-50 px-1.5 text-[10px] font-medium text-sky-700 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-300"
+                            className="h-5.5 rounded-md border border-sky-200 bg-sky-50 px-1.5 text-[11px] font-medium text-sky-700 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-300"
                         >
                             {item.size}
                         </Badge>
                     )}
                     {item.condition && (
-                        <span className="border-border/60 bg-muted/40 text-muted-foreground flex h-5 items-center rounded-md border px-1.5 text-[10px]">
+                        <span className="border-border/60 bg-muted/40 text-muted-foreground flex h-5.5 items-center rounded-md border px-1.5 text-[11px]">
                             {item.condition}
                         </span>
                     )}
                     {item.location ? (
-                        <span className="text-muted-foreground ml-auto flex min-w-0 items-center gap-1 text-[11px]">
+                        <span className="text-muted-foreground ml-auto flex min-w-0 items-center gap-1 text-xs">
                             <MapPin className="h-3 w-3 shrink-0" />
                             <span className="truncate">{item.location}</span>
                         </span>
@@ -452,7 +466,7 @@ function ItemCardComponent({
                 </div>
 
                 <div className="mt-auto">
-                    <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[11px] empty:hidden">
+                    <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs empty:hidden">
                         {sellerProfileUrl && sellerLabel ? (
                             <a
                                 href={sellerProfileUrl}
@@ -496,7 +510,7 @@ function ItemCardComponent({
                                 href={`/monitors/${item.monitor_id}`}
                                 className="z-10 max-w-[calc(100%-4.5rem)] min-w-0"
                             >
-                                <span className="text-muted-foreground hover:text-foreground block truncate text-[11px] font-medium transition-colors">
+                                <span className="text-muted-foreground hover:text-foreground block truncate text-xs font-medium transition-colors">
                                     {getMonitorLabel(item)}
                                 </span>
                             </Link>
@@ -504,7 +518,7 @@ function ItemCardComponent({
                             <span />
                         )}
 
-                        <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-[11px] tabular-nums">
+                        <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs tabular-nums">
                             <Clock3 className="h-3 w-3" />
                             {timeStr}
                         </span>
@@ -966,7 +980,7 @@ ItemCard.displayName = "ItemCard";
 export function ItemCardSkeleton() {
     return (
         <div className="listing-skeleton surface bg-card flex flex-col overflow-hidden rounded-xl border">
-            <div className="ui-skeleton aspect-5/4 max-h-60 w-full" />
+            <div className="ui-skeleton aspect-6/5 max-h-72 w-full" />
             <div className="space-y-3 p-3.5">
                 <div className="flex items-start justify-between gap-4">
                     <div className="space-y-2">

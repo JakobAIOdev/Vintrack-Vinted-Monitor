@@ -110,12 +110,15 @@ test.describe("dashboard feed", () => {
             .first();
 
         await expect(nikeCard).toBeVisible();
-        await expect(
-            nikeCard.getByRole("link", { name: "E2E Nike Dunk Low Retro" }),
-        ).toHaveAttribute(
+        const listing = nikeCard.getByRole("link", {
+            name: /View on Vinted.*E2E Nike Dunk Low Retro/,
+        });
+        await expect(listing).toHaveAttribute(
             "href",
             "https://www.vinted.de/items/990001-nike-dunk-low-retro",
         );
+        await expect(listing).toHaveAttribute("target", "_blank");
+        await expect(listing.getByText(/Vinted/)).toBeVisible();
         await expect(nikeCard.getByText("Open listing")).toHaveCount(0);
         await expect(nikeCard.getByText("Nike", { exact: true })).toBeVisible();
         await expect(nikeCard.getByText("42", { exact: true })).toBeVisible();

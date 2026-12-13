@@ -167,7 +167,18 @@ test("previews the dashboard locally and keeps both sets of home actions styled"
         demo.getByRole("button", { name: "Start Vintage sneakers" }),
     ).toBeVisible();
     await demo.getByRole("button", { name: "Live Feed" }).click();
-    await expect(demo.getByText("Grey low tops")).toBeVisible();
+    const sneakers = demo.getByRole("button", { name: /Grey low tops/ });
+    await expect(sneakers).toHaveAttribute("aria-pressed", "true");
+    const shell = demo.getByRole("button", { name: /Technical shell/ });
+    await shell.click();
+    await expect(shell).toHaveAttribute("aria-pressed", "true");
+    await expect(
+        demo.getByText("Hiking shells", { exact: true }),
+    ).toBeVisible();
+    await demo.getByRole("button", { name: "Dashboard" }).click();
+    await expect(
+        demo.getByRole("button", { name: "Start Vintage sneakers" }),
+    ).toBeVisible();
     for (const name of ["Start monitoring", "Self-host Vintrack"]) {
         const links = page.getByRole("link", { name, exact: true });
         await expect(links).toHaveCount(2);

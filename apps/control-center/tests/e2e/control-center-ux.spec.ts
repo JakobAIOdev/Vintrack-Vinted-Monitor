@@ -99,6 +99,43 @@ test("opens monitor sections from shortcuts and reveals invalid required fields"
     ).toBeFocused();
 });
 
+test("tracks Proxy Source when the end of a monitor form is too short to scroll to the top", async ({
+    page,
+    isMobile,
+}) => {
+    if (!isMobile) await page.setViewportSize({ width: 1440, height: 1100 });
+    for (const path of ["/monitors/new", "/monitors/990701/edit"]) {
+        await page.goto(path);
+        const nav = page.getByRole("navigation", {
+            name: "Monitor setup sections",
+        });
+        const current = nav.locator('[aria-current="location"]');
+        await expect(page.locator("#monitor-proxy-source")).toHaveAttribute(
+            "open",
+            "",
+        );
+        await expect(current).toContainText("Basics");
+        await page.evaluate(() =>
+            window.scrollTo({
+                top: document.documentElement.scrollHeight,
+                behavior: "instant",
+            }),
+        );
+        await expect(current).toContainText("Proxy Source");
+        await expect(current).toBeInViewport();
+        await nav.getByRole("link", { name: "Preview" }).click();
+        await expect(current).toContainText("Preview");
+        await page.evaluate(() =>
+            window.scrollBy({ top: -140, behavior: "instant" }),
+        );
+        await expect(current).toContainText("Proxy Source");
+        await page.evaluate(() =>
+            window.scrollTo({ top: 0, behavior: "instant" }),
+        );
+        await expect(current).toContainText("Basics");
+    }
+});
+
 test("recovers proxy settings without losing a new monitor draft", async ({
     page,
 }) => {

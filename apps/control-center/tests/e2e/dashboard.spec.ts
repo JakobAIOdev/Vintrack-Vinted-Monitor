@@ -1456,30 +1456,22 @@ test.describe("dashboard monitors", () => {
         await expect(
             page.getByRole("heading", { name: /Your monitors/i }),
         ).toBeVisible();
+        const summary = page.getByRole("main").getByTestId("monitor-summary");
         await expect(
-            page.getByTestId("monitor-summary").getByText("1 monitor", {
-                exact: true,
-            }),
+            summary.getByText("1 monitor", { exact: true }),
         ).toBeVisible();
         await expect(
-            page.getByTestId("monitor-summary").getByText("1 active", {
-                exact: true,
-            }),
+            summary.getByText("1 active", { exact: true }),
         ).toBeVisible();
         await expect(
-            page.getByTestId("monitor-summary").getByText("2 items found", {
-                exact: true,
-            }),
+            summary.getByText("2 items found", { exact: true }),
         ).toBeVisible();
-        const ownProxyUsage = page
-            .getByTestId("monitor-summary")
+        const ownProxyUsage = summary
             .getByText("Own proxies:", { exact: true })
             .locator("..");
         await expect(ownProxyUsage).toContainText("0 / Unlimited active");
         await expect(ownProxyUsage).not.toHaveClass(/border/);
-        const freePoolUsage = page
-            .getByTestId("monitor-summary")
-            .getByRole("link", { name: /Free pool:/ });
+        const freePoolUsage = summary.getByRole("link", { name: /Free pool:/ });
         await expect(freePoolUsage).toContainText("0 / Unlimited active");
         await expect(freePoolUsage).toHaveAttribute(
             "href",

@@ -610,7 +610,7 @@ export default async function Home() {
                 }}
             />
 
-            <section className="marketing-hero relative isolate overflow-hidden border-b">
+            <section className="marketing-hero relative isolate overflow-hidden">
                 <div className="mx-auto grid max-w-7xl items-center gap-8 px-5 py-12 sm:px-6 sm:py-20 lg:min-h-[620px] lg:grid-cols-[1fr_1.05fr] lg:gap-12 lg:px-8">
                     <div className="max-w-xl">
                         <p className="eyebrow flex items-center gap-2">
@@ -652,26 +652,7 @@ export default async function Home() {
                     </div>
                     <ListingPreview />
                 </div>
-            </section>
-
-            <section
-                aria-labelledby="dashboard-preview"
-                className="border-b px-4 py-12 sm:px-6 sm:py-16"
-            >
-                <div className="mx-auto max-w-6xl">
-                    <div className="mb-7 text-center">
-                        <p className="eyebrow">Interactive preview</p>
-                        <h2
-                            id="dashboard-preview"
-                            className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl"
-                        >
-                            Your searches at a glance
-                        </h2>
-                        <p className="text-muted-foreground mt-3 text-sm">
-                            Pause a sample monitor or open the live feed to see
-                            its latest matches.
-                        </p>
-                    </div>
+                <div className="mx-auto max-w-7xl px-4 pb-14 sm:px-6 sm:pb-20 lg:px-8">
                     <DashboardPreview />
                 </div>
             </section>

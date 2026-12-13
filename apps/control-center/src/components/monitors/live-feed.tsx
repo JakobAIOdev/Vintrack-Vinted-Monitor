@@ -169,7 +169,7 @@ export function LiveFeed({ monitorId }: { monitorId: number }) {
     };
 
     return (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+        <div className="listing-grid">
             {loading && items.length === 0
                 ? [...Array(5)].map((_, i) => <ItemCardSkeleton key={i} />)
                 : items.map((item) => (

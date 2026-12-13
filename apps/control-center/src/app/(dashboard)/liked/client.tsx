@@ -116,7 +116,7 @@ export function LikedClient() {
         return (
             <div className="space-y-6">
                 <div className="ui-skeleton h-10 w-48 rounded-lg" />
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                <div className="listing-grid">
                     {Array.from({ length: 8 }).map((_, i) => (
                         <ItemCardSkeleton key={i} />
                     ))}
@@ -168,13 +168,13 @@ export function LikedClient() {
             </div>
 
             {loading && items.length === 0 ? (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                <div className="listing-grid">
                     {Array.from({ length: 8 }).map((_, i) => (
                         <ItemCardSkeleton key={i} />
                     ))}
                 </div>
             ) : items.length > 0 ? (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                <div className="listing-grid">
                     {items.map((item) => (
                         <ItemCard key={item.id} item={item} />
                     ))}

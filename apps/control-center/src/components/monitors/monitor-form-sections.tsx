@@ -335,6 +335,7 @@ export function RegionPoolStatus({
 const setupSections = [
     ["monitor-basics", "Basics"],
     ["monitor-filters", "Filters"],
+    ["monitor-quiet-hours", "Quiet Hours"],
     ["monitor-notifications", "Notifications"],
     ["monitor-proxy-source", "Proxy Source"],
     ["monitor-preview", "Preview"],
@@ -349,53 +350,71 @@ export function MonitorSectionNav() {
         if (!bar) return;
         const sections = setupSections.flatMap(([id]) => {
             const section = document.getElementById(id);
-            return section ? [section] : [];
+            return section instanceof HTMLDetailsElement ? [section] : [];
         });
         if (!sections.length) return;
         let frame = 0;
-        let lastScroll = window.scrollY;
+        let focused: HTMLElement | undefined;
+        let focusY = 0;
         const update = () => {
             frame = 0;
             const y = window.scrollY;
-            const threshold = bar.getBoundingClientRect().bottom + 24;
-            const focused = sections.find((section) =>
-                section.contains(document.activeElement),
-            );
-            const atEnd =
-                y + window.innerHeight >=
-                document.documentElement.scrollHeight - 2;
-            // Several short sections can share the last scroll position.
-            const current =
-                sections.findLast(
-                    (section) =>
-                        section.getBoundingClientRect().top <= threshold,
-                ) ?? sections[0];
-            const selected =
-                focused &&
-                (atEnd || y === lastScroll) &&
-                focused.getBoundingClientRect().bottom > threshold &&
-                focused.getBoundingClientRect().top < window.innerHeight
-                    ? focused
-                    : atEnd
-                      ? sections[sections.length - 1]
-                      : current;
-            lastScroll = y;
-            setActive(selected.id);
+            if (focused && Math.abs(y - focusY) < 1) {
+                setActive(focused.id);
+                return;
+            }
+            focused = undefined;
+
+            const maxScroll =
+                document.documentElement.scrollHeight - window.innerHeight;
+            const top = bar.getBoundingClientRect().bottom;
+            const readingLine = top + (window.innerHeight - top) * 0.25;
+
+            // Reserve scroll space for each final heading that cannot reach the
+            // reading line. A collapsed preview leaves Proxy Source active.
+            let boundary = maxScroll;
+            for (let i = sections.length - 1; i > 0; i--) {
+                const section = sections[i];
+                if (section.id === "monitor-preview" && !section.open) continue;
+                const rect = section.getBoundingClientRect();
+                const span = Math.min(
+                    160,
+                    Math.max(80, rect.height / 3),
+                    maxScroll / sections.length,
+                );
+                boundary = Math.min(
+                    boundary - span,
+                    y + rect.top - readingLine,
+                );
+                if (y > 0 && y >= boundary && rect.top < window.innerHeight) {
+                    setActive(section.id);
+                    return;
+                }
+            }
+            setActive(sections[0].id);
         };
         const schedule = () => {
             if (!frame) frame = requestAnimationFrame(update);
+        };
+        // An explicit choice wins until the page actually scrolls again.
+        const handleFocus = (event: FocusEvent) => {
+            const target = event.target;
+            if (!(target instanceof Node)) return;
+            focused = sections.find((section) => section.contains(target));
+            focusY = window.scrollY;
+            schedule();
         };
         const observer = new ResizeObserver(schedule);
         sections.forEach((section) => observer.observe(section));
         window.addEventListener("scroll", schedule, { passive: true });
         window.addEventListener("resize", schedule);
-        document.addEventListener("focusin", schedule);
+        document.addEventListener("focusin", handleFocus);
         return () => {
             cancelAnimationFrame(frame);
             observer.disconnect();
             window.removeEventListener("scroll", schedule);
             window.removeEventListener("resize", schedule);
-            document.removeEventListener("focusin", schedule);
+            document.removeEventListener("focusin", handleFocus);
         };
     }, []);
 
@@ -420,7 +439,7 @@ export function MonitorSectionNav() {
                     key={id}
                     href={`#${id}`}
                     aria-current={active === id ? "location" : undefined}
-                    className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring aria-[current=location]:bg-sidebar-accent aria-[current=location]:text-sidebar-accent-foreground group inline-flex min-h-10 shrink-0 grow items-center justify-center gap-2 rounded-lg px-3 text-xs font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset aria-[current=location]:font-semibold sm:text-[13px]"
+                    className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring aria-[current=location]:bg-sidebar-accent aria-[current=location]:text-sidebar-accent-foreground group inline-flex min-h-10 shrink-0 grow items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset aria-[current=location]:font-semibold sm:text-[13px]"
                     onClick={(event) => {
                         event.preventDefault();
                         const section = document.getElementById(id);

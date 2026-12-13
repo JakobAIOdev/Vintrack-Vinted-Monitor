@@ -6,7 +6,7 @@ import { useEffect } from "react";
 import { Dialog } from "radix-ui";
 import {
     LayoutDashboard,
-    Plus,
+    PlusCircle,
     Radio,
     LogOut,
     Globe,
@@ -154,7 +154,7 @@ export function Sidebar({ user, isOpen, onClose, features }: SidebarProps) {
         : "?";
 
     const groups = [
-        { label: "Tracking", items: primaryNavItems },
+        { label: "Tracking", items: primaryNavItems, createMonitor: true },
         { label: "My Vinted", items: accountNavItems },
         {
             label: "Tools",
@@ -187,16 +187,9 @@ export function Sidebar({ user, isOpen, onClose, features }: SidebarProps) {
                 aria-label="Main navigation"
                 className="min-h-0 flex-1 overflow-y-auto px-3 py-4"
             >
-                <CreateMonitorLink
-                    onClick={onClose}
-                    className="ui-action bg-primary text-primary-foreground hover:bg-primary/90 flex min-h-10 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium shadow-sm"
-                >
-                    <Plus className="size-4" />
-                    New Monitor
-                </CreateMonitorLink>
-                {groups.map(({ label, items }) => (
+                {groups.map(({ label, items, createMonitor }) => (
                     <div
-                        className="mt-3 space-y-0.5 [@media(min-height:820px)]:mt-5"
+                        className="space-y-0.5 not-first:mt-3 [@media(min-height:820px)]:not-first:mt-5"
                         key={label}
                     >
                         <p className="text-muted-foreground mb-1.5 px-3 text-[10px] font-semibold tracking-[0.12em] uppercase">
@@ -248,6 +241,15 @@ export function Sidebar({ user, isOpen, onClose, features }: SidebarProps) {
                                     </Link>
                                 );
                             })}
+                        {createMonitor && (
+                            <CreateMonitorLink
+                                onClick={onClose}
+                                className="border-sidebar-border text-muted-foreground hover:border-sidebar-foreground/20 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground mt-2 flex items-center gap-2.5 rounded-lg border border-dashed px-3 py-2 text-[13px] font-medium transition-colors"
+                            >
+                                <PlusCircle className="size-4" />
+                                New Monitor
+                            </CreateMonitorLink>
+                        )}
                     </div>
                 ))}
             </nav>
