@@ -665,6 +665,23 @@ select:not([multiple]):not([size]) {
         line-height: 1.2;
     }
 }
+/* Separators sit in the gap so wrapped lines start cleanly. */
+.monitor-details > span {
+    position: relative;
+}
+.monitor-details > span::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: -0.5rem;
+    width: 2px;
+    height: 2px;
+    translate: -50% -50%;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.6;
+}
+
 .listing-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));

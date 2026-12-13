@@ -589,6 +589,51 @@ test("shows notification saving progress and recovers the previous preference", 
     }
 });
 
+test("copies the monitor ID and confirms deletion from the detail menu", async ({
+    page,
+}) => {
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", {
+            value: {
+                writeText: async (value: string) => {
+                    document.body.dataset.copiedId = value;
+                },
+            },
+        });
+    });
+    await page.goto("/monitors/990702");
+    await expect(
+        page
+            .getByRole("main")
+            .locator(".monitor-details")
+            .getByText("wool overshirt", { exact: true }),
+    ).toBeVisible();
+    await expect(
+        page.getByRole("link", { name: "Edit", exact: true }),
+    ).toHaveAttribute("href", "/monitors/990702/edit");
+    await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Delete/ })).toHaveCount(0);
+
+    const actions = page.getByRole("button", { name: "More monitor actions" });
+    await actions.click();
+    await page.getByRole("menuitem", { name: /Copy ID.*990702/ }).click();
+    await expect(page.locator("body")).toHaveAttribute(
+        "data-copied-id",
+        "990702",
+    );
+    await expect(actions).toBeFocused();
+
+    await actions.press("Enter");
+    await page.getByRole("menuitem", { name: "Delete monitor" }).click();
+    const dialog = page.getByRole("dialog", { name: "Delete monitor?" });
+    await expect(dialog).toContainText("Vintage outerwear");
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(actions).toBeFocused();
+    await expect(page).toHaveURL(/\/monitors\/990702$/);
+});
+
 test("returns dashboard edits to the dashboard and detail edits to the monitor", async ({
     page,
 }) => {
