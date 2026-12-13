@@ -167,12 +167,29 @@ test.describe("dashboard feed", () => {
         const search = page.getByRole("searchbox", {
             name: "Search feed items",
         });
-        await expect(search).toBeHidden();
-        await page
-            .getByRole("button", { name: "Search feed items", exact: true })
-            .click();
-        await expect(search).toBeFocused();
         await expect(cards).toHaveCount(2);
+        if (page.viewportSize()!.width < 768) {
+            await expect(search).toBeHidden();
+            await page
+                .getByRole("button", { name: "Search feed items", exact: true })
+                .click();
+        } else {
+            await expect(search).toBeVisible();
+            const monitor = page.getByLabel("Filter feed by monitor");
+            const before = await monitor.boundingBox();
+            await page.keyboard.press("/");
+            await expect(search).toBeFocused();
+            expect(await monitor.boundingBox()).toEqual(before);
+        }
+        await expect(search).toBeFocused();
+        await search.fill("42  DUNK nike");
+        await expect(cards).toHaveCount(1);
+        await expect(cards).toContainText("Nike Dunk");
+        await search.press("/");
+        await expect(search).toHaveValue("42  DUNK nike/");
+        await search.press("Escape");
+        await expect(search).toHaveValue("");
+        await expect(search).toBeFocused();
         await search.fill("e2e_seller_one");
         await expect(cards).toHaveCount(1);
         await expect(cards).toContainText("Nike Dunk");
@@ -569,7 +586,8 @@ test.describe("dashboard feed", () => {
             route.fulfill({ json: [] }),
         );
         await page.goto("/feed");
-        await page.getByRole("button", { name: "Search feed items" }).click();
+        await expect(page.getByTestId("item-card").first()).toBeVisible();
+        await page.keyboard.press("/");
         await page
             .getByRole("searchbox", { name: "Search feed items" })
             .fill("Nike");

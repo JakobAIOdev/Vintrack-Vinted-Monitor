@@ -44,7 +44,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CompactSearch } from "@/components/compact-search";
+import { SearchField } from "@/components/search-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -4811,7 +4811,7 @@ export function AdminClient({
                                 </p>
                             </div>
                             <div className="flex w-full flex-col gap-2 sm:flex-row lg:max-w-xl">
-                                <CompactSearch
+                                <SearchField
                                     value={monitorSearchQuery}
                                     onChange={(value) => {
                                         setMonitorSearchQuery(value);
@@ -5139,7 +5139,7 @@ export function AdminClient({
                             </p>
                         </div>
                         <div className="flex w-full flex-col gap-2 sm:flex-row lg:max-w-xl">
-                            <CompactSearch
+                            <SearchField
                                 value={searchQuery}
                                 onChange={(value) => {
                                     setSearchQuery(value);
@@ -6421,20 +6421,14 @@ export function AdminClient({
                                     </p>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <div className="relative min-w-[220px] flex-1 sm:flex-none">
-                                        <Search className="text-muted-foreground absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
-                                        <Input
-                                            aria-label="Search operation logs"
-                                            value={logSearchQuery}
-                                            onChange={(event) =>
-                                                setLogSearchQuery(
-                                                    event.target.value,
-                                                )
-                                            }
-                                            placeholder="Search logs..."
-                                            className="h-8 pl-8 text-xs sm:w-56"
-                                        />
-                                    </div>
+                                    <SearchField
+                                        label="Search operation logs"
+                                        clearLabel="Clear log search"
+                                        placeholder="Search logs"
+                                        value={logSearchQuery}
+                                        onChange={setLogSearchQuery}
+                                        className="sm:w-64"
+                                    />
                                     <div className="flex flex-wrap gap-1">
                                         {ADMIN_OPERATION_FILTERS.map(
                                             (filter) => (

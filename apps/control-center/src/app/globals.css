@@ -201,6 +201,13 @@
     outline-offset: 3px;
 }
 
+/* Search uses a single focus ring around the field and its icon. */
+@media (forced-colors: none) {
+    .search-field > :is(input, button[aria-controls]):focus-visible {
+        outline: none;
+    }
+}
+
 .dashboard-navigation-footer {
     padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
@@ -265,18 +272,6 @@ select:not([multiple]):not([size]) {
 
 .account-connection-panel {
     animation: dashboard-enter 180ms var(--ease-ui);
-}
-
-.expandable-search {
-    width: 2rem;
-    transition:
-        width 280ms var(--ease-ui),
-        border-color 180ms ease,
-        box-shadow 180ms ease;
-}
-
-.expandable-search[data-expanded="true"] {
-    width: 28rem;
 }
 
 .ui-button,
@@ -668,9 +663,6 @@ select:not([multiple]):not([size]) {
     #dashboard-content h1 {
         font-size: 1.75rem;
         line-height: 1.2;
-    }
-    .expandable-search[data-expanded="false"] {
-        width: 13rem;
     }
 }
 .listing-grid {

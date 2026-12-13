@@ -42,7 +42,7 @@ import {
 } from "@/lib/price-watch-config";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CompactSearch } from "@/components/compact-search";
+import { SearchField } from "@/components/search-field";
 import { Card, CardContent } from "@/components/ui/card";
 import {
     Dialog,
@@ -667,7 +667,7 @@ export function PriceWatchesClient({
                 </div>
                 {initialWatches.length > 0 && (
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                        <CompactSearch
+                        <SearchField
                             value={search}
                             onChange={setSearch}
                             placeholder="Search watches"

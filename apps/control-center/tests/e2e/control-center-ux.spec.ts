@@ -380,7 +380,7 @@ test("keeps account navigation compact and browser status readable in both theme
     }
 });
 
-test("expands the search button, filters monitors and restores focus when closed", async ({
+test("filters monitors with the keyboard and restores focus on mobile", async ({
     page,
 }) => {
     await openMonitors(page);
@@ -389,10 +389,17 @@ test("expands the search button, filters monitors and restores focus when closed
         name: "Search monitors",
         exact: true,
     });
-    await expect(search).toBeHidden();
-    await expect(trigger).toHaveAttribute("aria-expanded", "false");
-    await trigger.focus();
-    await page.keyboard.press("Enter");
+    const compact = page.viewportSize()!.width < 768;
+    if (compact) {
+        await expect(search).toBeHidden();
+        await expect(trigger).toHaveAttribute("aria-expanded", "false");
+        await trigger.focus();
+        await page.keyboard.press("Enter");
+    } else {
+        await expect(trigger).toBeHidden();
+        await expect(search).toBeVisible();
+        await page.keyboard.press("/");
+    }
     await expect(search).toBeFocused();
     await search.fill("FR wool");
     await expect(page.getByTestId("monitor-card")).toHaveCount(1);
@@ -419,23 +426,35 @@ test("expands the search button, filters monitors and restores focus when closed
     );
     await search.fill("carhartt");
     await search.press("Escape");
-    await expect(search).toBeHidden();
-    await expect(trigger).toBeFocused();
-    await expect(page.getByTestId("monitor-card")).toHaveCount(4);
-    await trigger.click();
     await expect(search).toHaveValue("");
-    await page.getByRole("button", { name: "Close monitor search" }).click();
-    await expect(search).toBeHidden();
-    await expect(trigger).toBeFocused();
+    await expect(search).toBeFocused();
+    await expect(page.getByTestId("monitor-card")).toHaveCount(4);
+    await search.press("Escape");
+    if (compact) {
+        await expect(search).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await trigger.click();
+        await expect(search).toHaveValue("");
+        await page
+            .getByRole("button", { name: "Close monitor search" })
+            .click();
+        await expect(search).toBeHidden();
+        await expect(trigger).toBeFocused();
+    } else {
+        await expect(search).toBeVisible();
+        await expect(search).not.toBeFocused();
+    }
 });
 
 test("selects only visible monitors and makes hidden selections explicit", async ({
     page,
 }) => {
     await openMonitors(page);
-    await page
-        .getByRole("button", { name: "Search monitors", exact: true })
-        .click();
+    if (page.viewportSize()!.width < 768) {
+        await page
+            .getByRole("button", { name: "Search monitors", exact: true })
+            .click();
+    }
     await page
         .getByRole("searchbox", { name: "Search monitors" })
         .fill("workwear");
@@ -835,16 +854,10 @@ test("restores the compact topbar, original palette and working light mode toggl
     );
     expect((await page.locator("header").boundingBox())?.height).toBe(48);
     expect((await theme.boundingBox())?.height).toBe(32);
-    await page
-        .getByRole("button", { name: "Search monitors", exact: true })
-        .click();
-    expect(
-        (
-            await page
-                .getByRole("searchbox", { name: "Search monitors" })
-                .boundingBox()
-        )?.height,
-    ).toBe(32);
+    const field = page.locator(".search-field").filter({
+        has: page.getByRole("searchbox", { name: "Search monitors" }),
+    });
+    await expect(field).toHaveCSS("height", "38px");
     const filters = page.getByRole("group", {
         name: "Filter monitors by status",
     });

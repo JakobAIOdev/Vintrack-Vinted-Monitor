@@ -1499,8 +1499,15 @@ export function DashboardClient({
                                 className="text-muted-foreground text-xs"
                                 data-testid="monitor-result-count"
                             >
-                                Showing {visibleMonitors.length} of{" "}
-                                {monitors.length} monitors
+                                <span className="max-sm:sr-only">Showing </span>
+                                <span
+                                    key={visibleMonitors.length}
+                                    className="number-pop inline-block font-semibold tabular-nums"
+                                >
+                                    {visibleMonitors.length}
+                                </span>{" "}
+                                of {monitors.length}
+                                <span className="max-sm:sr-only"> monitors</span>
                             </p>
                             {selectedMonitorIds.length > 0 && (
                                 <Button

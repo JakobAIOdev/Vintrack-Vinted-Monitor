@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Search, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import {
     applyFeaturePolicyChanges,
@@ -9,7 +9,7 @@ import {
     type FeaturePolicyDraft,
     type FeaturePolicyImpact,
 } from "@/actions/admin-features";
-import { Input } from "@/components/ui/input";
+import { SearchField } from "@/components/search-field";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -182,15 +182,14 @@ export function FeaturePoliciesAdminPanel({
                             </div>
                         </div>
                     </div>
-                    <div className="relative w-full lg:w-72">
-                        <Search className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
-                        <Input
-                            value={query}
-                            onChange={(event) => setQuery(event.target.value)}
-                            placeholder="Search features..."
-                            className="pl-9"
-                        />
-                    </div>
+                    <SearchField
+                        label="Search features"
+                        clearLabel="Clear feature search"
+                        value={query}
+                        onChange={setQuery}
+                        placeholder="Search features"
+                        className="lg:w-72"
+                    />
                 </div>
             </div>
 

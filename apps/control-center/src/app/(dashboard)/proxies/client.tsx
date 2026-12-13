@@ -23,7 +23,7 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { CompactSearch } from "@/components/compact-search";
+import { SearchField } from "@/components/search-field";
 import { Label } from "@/components/ui/label";
 import { getRegionLabel, REGIONS } from "@/lib/regions";
 import {
@@ -586,7 +586,7 @@ export function ProxiesClient({
                         </p>
                     </div>
                     {(groups.length > 0 || hasFilters) && (
-                        <CompactSearch
+                        <SearchField
                             value={search}
                             onChange={setSearch}
                             label="Search proxy groups"
