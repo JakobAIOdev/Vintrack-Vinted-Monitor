@@ -2,10 +2,17 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, RotateCcw, Search, Settings2 } from "lucide-react";
+import {
+    AlertCircle,
+    LayoutGrid,
+    List,
+    RotateCcw,
+    Search,
+    Settings2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { ExpandableSearch } from "@/components/expandable-search";
+import { SearchField } from "@/components/search-field";
 import {
     ItemCard,
     ItemCardSkeleton,
@@ -30,6 +37,7 @@ const LIVE_FEED_CAP_STORAGE_KEY = "vintrack.liveFeed.itemCap";
 const LIVE_FEED_RESET_STORAGE_KEY = "vintrack.liveFeed.resetAt";
 
 export default function FeedPage() {
+    const [listView, setListView] = useState(false);
     const [items, setItems] = useState<ItemData[]>([]);
     const [loading, setLoading] = useState(true);
     const [summary, setSummary] = useState<FeedSummary | null>(null);
@@ -201,20 +209,27 @@ export default function FeedPage() {
         return [...monitors.entries()].sort((a, b) => a[1].localeCompare(b[1]));
     }, [items]);
     const filteredItems = useMemo(() => {
-        const query = search.trim().toLowerCase();
-        return items.filter(
-            (item) =>
-                (monitorFilter === "all" ||
-                    String(item.monitor_id) === monitorFilter) &&
-                (!query ||
-                    [
-                        item.title,
-                        item.brand,
-                        item.size,
-                        item.seller_login,
-                        item.monitor_name,
-                    ].some((value) => value?.toLowerCase().includes(query))),
-        );
+        const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        if (!terms.length && monitorFilter === "all") return items;
+        return items.filter((item) => {
+            if (
+                monitorFilter !== "all" &&
+                String(item.monitor_id) !== monitorFilter
+            )
+                return false;
+            if (!terms.length) return true;
+            const text = [
+                item.title,
+                item.brand,
+                item.size,
+                item.condition,
+                item.seller_login,
+                item.monitor_name,
+            ]
+                .join(" ")
+                .toLowerCase();
+            return terms.every((term) => text.includes(term));
+        });
     }, [items, search, monitorFilter]);
     const hasFilters = search.trim() !== "" || monitorFilter !== "all";
     const hasActiveMonitors = activeMonitorCount > 0;
@@ -253,17 +268,18 @@ export default function FeedPage() {
 
             <section
                 aria-label="Find feed items"
-                className="border-border/60 space-y-3 border-b pb-4"
+                className="surface bg-card space-y-2 rounded-xl border px-3 pt-3 pb-2 sm:px-4"
             >
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
-                        <ExpandableSearch
+                    <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:flex-1">
+                        <SearchField
                             value={search}
                             onChange={setSearch}
                             label="Search feed items"
                             clearLabel="Clear feed search"
                             closeLabel="Close feed search"
-                            placeholder="Search items, brands or sellers"
+                            placeholder="Search items, brands or sizes"
+                            className="md:max-w-md md:flex-1"
                         />
                         <select
                             aria-label="Filter feed by monitor"
@@ -271,7 +287,7 @@ export default function FeedPage() {
                             onChange={(event) =>
                                 setMonitorFilter(event.target.value)
                             }
-                            className="border-input bg-card text-foreground hover:border-ring/50 focus-visible:ring-ring h-8 w-44 max-w-full min-w-0 cursor-pointer rounded-md border px-2 text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                            className="border-input bg-card text-foreground hover:border-ring/50 focus-visible:ring-ring h-10 w-44 max-w-full min-w-0 cursor-pointer rounded-lg border px-2 text-[13px] transition-colors focus-visible:ring-2 focus-visible:outline-none max-md:flex-1 md:h-[2.375rem]"
                         >
                             <option value="all">All monitors</option>
                             {monitorFilter !== "all" &&
@@ -289,18 +305,7 @@ export default function FeedPage() {
                             ))}
                         </select>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="ui-icon-turn text-muted-foreground"
-                            onClick={handleResetFeed}
-                            disabled={loading || items.length === 0}
-                        >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                            Reset feed
-                        </Button>
+                    <div className="flex flex-wrap items-center gap-2 max-md:w-full">
                         <label className="relative inline-flex max-w-full min-w-0 items-center">
                             <Settings2
                                 aria-hidden="true"
@@ -315,7 +320,7 @@ export default function FeedPage() {
                                 onChange={(event) =>
                                     handleItemCapChange(event.target.value)
                                 }
-                                className="border-input bg-card text-foreground hover:border-ring/50 focus-visible:ring-ring h-8 max-w-full min-w-0 cursor-pointer rounded-md border py-1 pl-8 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                                className="border-input bg-card text-foreground hover:border-ring/50 focus-visible:ring-ring h-[2.375rem] max-w-full min-w-0 cursor-pointer rounded-lg border py-1 pl-8 text-[13px] transition-colors focus-visible:ring-2 focus-visible:outline-none"
                             >
                                 {LIVE_FEED_ITEM_CAP_OPTIONS.map((option) => (
                                     <option key={option} value={option}>
@@ -324,12 +329,47 @@ export default function FeedPage() {
                                 ))}
                             </select>
                         </label>
+                        <div
+                            role="group"
+                            aria-label="Feed layout"
+                            className="bg-muted ml-auto flex gap-0.5 rounded-lg p-[3px]"
+                        >
+                            {[
+                                {
+                                    label: "Grid view",
+                                    icon: LayoutGrid,
+                                    list: false,
+                                },
+                                { label: "List view", icon: List, list: true },
+                            ].map(({ label, icon: Icon, list }) => (
+                                <button
+                                    key={label}
+                                    type="button"
+                                    title={label}
+                                    aria-label={label}
+                                    aria-pressed={listView === list}
+                                    onClick={() => setListView(list)}
+                                    className="ui-action text-muted-foreground aria-pressed:text-foreground aria-pressed:bg-card hover:text-foreground grid size-8 place-items-center rounded-md"
+                                >
+                                    <Icon className="size-4" />
+                                </button>
+                            ))}
+                        </div>
                     </div>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     <p role="status" className="text-muted-foreground text-xs">
-                        {filteredItems.length} of {items.length} items · latest
-                        first
+                        <span
+                            key={filteredItems.length}
+                            className="number-pop inline-block font-semibold tabular-nums"
+                        >
+                            {filteredItems.length}
+                        </span>{" "}
+                        of {items.length} items
+                        <span className="hidden sm:inline">
+                            {" "}
+                            · latest first
+                        </span>
                     </p>
                     {hasFilters && (
                         <Button
@@ -345,6 +385,18 @@ export default function FeedPage() {
                             Clear filters
                         </Button>
                     )}
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="ui-icon-turn text-muted-foreground ml-auto h-8 gap-1.5 px-2"
+                        title="Reset feed"
+                        onClick={handleResetFeed}
+                        disabled={loading || items.length === 0}
+                    >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span className="max-sm:sr-only">Reset feed</span>
+                    </Button>
                 </div>
             </section>
 
@@ -377,7 +429,9 @@ export default function FeedPage() {
 
             <div
                 aria-busy={loading}
-                className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
+                className={
+                    listView ? "listing-list grid gap-3" : "listing-grid"
+                }
             >
                 {loading && items.length === 0
                     ? [...Array(8)].map((_, i) => <ItemCardSkeleton key={i} />)

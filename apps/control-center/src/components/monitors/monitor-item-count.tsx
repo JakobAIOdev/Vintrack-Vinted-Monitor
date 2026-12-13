@@ -5,5 +5,9 @@ import { useMonitorLiveContext } from "@/components/monitors/monitor-live-contex
 export function MonitorItemCount() {
     const { itemCount } = useMonitorLiveContext();
 
-    return <span>{itemCount.toLocaleString()} items</span>;
+    return (
+        <span key={itemCount} className="number-pop inline-block tabular-nums">
+            {itemCount.toLocaleString()} items
+        </span>
+    );
 }

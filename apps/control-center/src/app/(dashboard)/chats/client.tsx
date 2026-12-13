@@ -1,7 +1,7 @@
 "use client";
 
+import { LinkAccountPrompt } from "@/components/account/link-account-prompt";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { toast } from "sonner";
 import {
     ArrowLeft,
@@ -464,8 +464,8 @@ export function ChatsClient() {
         return (
             <div className="space-y-5">
                 <div className="space-y-2">
-                    <div className="bg-muted h-8 w-28 animate-pulse rounded-md" />
-                    <div className="bg-muted h-4 w-72 animate-pulse rounded-md" />
+                    <div className="ui-skeleton h-8 w-28 rounded-md" />
+                    <div className="ui-skeleton h-4 w-72 rounded-md" />
                 </div>
                 <div className="border-border/80 bg-card grid h-[calc(100dvh-11.5rem)] min-h-144 overflow-hidden rounded-xl border lg:grid-cols-[21rem_minmax(0,1fr)]">
                     <div className="border-border/70 border-r">
@@ -474,7 +474,7 @@ export function ChatsClient() {
                             {Array.from({ length: 6 }).map((_, index) => (
                                 <div
                                     key={index}
-                                    className="bg-muted h-17 animate-pulse rounded-lg"
+                                    className="ui-skeleton h-17 rounded-lg"
                                 />
                             ))}
                         </div>
@@ -489,21 +489,11 @@ export function ChatsClient() {
 
     if (!linked) {
         return (
-            <div className="flex h-[60vh] flex-col items-center justify-center px-4 text-center">
-                <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-blue-500/10 text-blue-500">
-                    <MessageCircle className="h-8 w-8" />
-                </div>
-                <h2 className="text-2xl font-semibold tracking-tight">
-                    Vinted Account Not Linked
-                </h2>
-                <p className="text-muted-foreground mt-1.5 max-w-sm">
-                    Connect your Vinted account to view your inbox and answer
-                    chats directly from Vintrack.
-                </p>
-                <Button asChild className="mt-6">
-                    <Link href="/account">Go to Account Settings</Link>
-                </Button>
-            </div>
+            <LinkAccountPrompt
+                title="Chats"
+                icon={MessageCircle}
+                description="Read your inbox and reply to sellers directly from Vintrack."
+            />
         );
     }
 
@@ -511,7 +501,9 @@ export function ChatsClient() {
         <div className="space-y-5">
             <div className="flex items-start justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-semibold tracking-tight">Chats</h1>
+                    <h1 className="text-2xl font-semibold tracking-tight">
+                        Chats
+                    </h1>
                     <p className="text-muted-foreground mt-0.5 text-sm">
                         {pagination
                             ? `${pagination.total_entries} conversation${pagination.total_entries === 1 ? "" : "s"} in your Vinted inbox${unreadCount > 0 ? ` · ${unreadCount} unread` : ""}.`
@@ -522,6 +514,7 @@ export function ChatsClient() {
                     variant="outline"
                     size="sm"
                     onClick={() => void fetchInbox(page)}
+                    aria-label="Refresh inbox"
                     disabled={inboxLoading}
                     className="shrink-0 gap-1.5"
                 >
@@ -535,7 +528,7 @@ export function ChatsClient() {
                 </Button>
             </div>
 
-            <div className="border-border/80 bg-card grid h-[calc(100dvh-11.5rem)] max-h-192 min-h-144 overflow-hidden rounded-xl border lg:grid-cols-[21rem_minmax(0,1fr)]">
+            <div className="surface bg-card grid h-[calc(100dvh-11.5rem)] max-h-192 min-h-96 overflow-hidden rounded-xl border lg:grid-cols-[21rem_minmax(0,1fr)]">
                 <aside
                     className={cn(
                         "min-h-0 flex-col lg:flex lg:border-r",
@@ -564,7 +557,7 @@ export function ChatsClient() {
                                 {Array.from({ length: 6 }).map((_, index) => (
                                     <div
                                         key={index}
-                                        className="bg-muted h-17 animate-pulse rounded-lg"
+                                        className="ui-skeleton h-17 rounded-lg"
                                     />
                                 ))}
                             </div>
@@ -583,6 +576,9 @@ export function ChatsClient() {
                                     return (
                                         <button
                                             key={conversation.id}
+                                            aria-current={
+                                                active ? "true" : undefined
+                                            }
                                             type="button"
                                             onClick={() => {
                                                 setSelectedConversationId(
@@ -592,7 +588,8 @@ export function ChatsClient() {
                                             }}
                                             className={cn(
                                                 "hover:bg-muted/60 focus-visible:bg-muted flex w-full gap-3 px-4 py-3 text-left transition-colors outline-none",
-                                                active && "bg-accent/70",
+                                                active &&
+                                                    "bg-sidebar-accent shadow-[inset_3px_0_0_#10b981]",
                                             )}
                                         >
                                             <div className="bg-muted relative h-12 w-12 shrink-0 overflow-hidden rounded-lg">
@@ -827,7 +824,7 @@ export function ChatsClient() {
                                                 <div
                                                     key={index}
                                                     className={cn(
-                                                        "bg-muted h-16 max-w-[75%] animate-pulse rounded-2xl",
+                                                        "ui-skeleton h-16 max-w-[75%] rounded-2xl",
                                                         index % 2 === 0
                                                             ? "mr-auto"
                                                             : "ml-auto",
@@ -913,6 +910,7 @@ export function ChatsClient() {
                                     onChange={(event) =>
                                         setMessage(event.target.value)
                                     }
+                                    aria-label="Write a reply"
                                     placeholder="Write a reply"
                                     rows={2}
                                     className="border-input bg-background placeholder:text-muted-foreground focus:border-ring focus:ring-ring/20 min-h-18 w-full resize-none rounded-lg border px-3 py-2.5 text-sm transition outline-none focus:ring-2"
@@ -927,13 +925,14 @@ export function ChatsClient() {
                                         onClick={() => void handleSendReply()}
                                         disabled={sending || !message.trim()}
                                         className="gap-1.5"
+                                        aria-busy={sending}
                                     >
                                         {sending ? (
                                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                         ) : (
                                             <Send className="h-3.5 w-3.5" />
                                         )}
-                                        Send
+                                        {sending ? "Sending…" : "Send"}
                                     </Button>
                                 </div>
                             </div>

@@ -110,6 +110,20 @@ test.describe("dashboard feed", () => {
             .first();
 
         await expect(nikeCard).toBeVisible();
+        const listing = nikeCard.getByRole("link", {
+            name: "Open listing",
+        });
+        const titleLink = nikeCard
+            .getByRole("heading")
+            .getByRole("link", { name: "E2E Nike Dunk Low Retro" });
+        for (const link of [listing, titleLink]) {
+            await expect(link).toHaveAttribute(
+                "href",
+                "https://www.vinted.de/items/990001-nike-dunk-low-retro",
+            );
+            await expect(link).toHaveAttribute("target", "_blank");
+            await link.click({ trial: true });
+        }
         await expect(nikeCard.getByText("Nike", { exact: true })).toBeVisible();
         await expect(nikeCard.getByText("42", { exact: true })).toBeVisible();
         await expect(nikeCard.getByText("🇩🇪 DE")).toBeVisible();
@@ -153,12 +167,29 @@ test.describe("dashboard feed", () => {
         const search = page.getByRole("searchbox", {
             name: "Search feed items",
         });
-        await expect(search).toBeHidden();
-        await page
-            .getByRole("button", { name: "Search feed items", exact: true })
-            .click();
-        await expect(search).toBeFocused();
         await expect(cards).toHaveCount(2);
+        if (page.viewportSize()!.width < 768) {
+            await expect(search).toBeHidden();
+            await page
+                .getByRole("button", { name: "Search feed items", exact: true })
+                .click();
+        } else {
+            await expect(search).toBeVisible();
+            const monitor = page.getByLabel("Filter feed by monitor");
+            const before = await monitor.boundingBox();
+            await page.keyboard.press("/");
+            await expect(search).toBeFocused();
+            expect(await monitor.boundingBox()).toEqual(before);
+        }
+        await expect(search).toBeFocused();
+        await search.fill("42  DUNK nike");
+        await expect(cards).toHaveCount(1);
+        await expect(cards).toContainText("Nike Dunk");
+        await search.press("/");
+        await expect(search).toHaveValue("42  DUNK nike/");
+        await search.press("Escape");
+        await expect(search).toHaveValue("");
+        await expect(search).toBeFocused();
         await search.fill("e2e_seller_one");
         await expect(cards).toHaveCount(1);
         await expect(cards).toContainText("Nike Dunk");
@@ -327,6 +358,18 @@ test.describe("dashboard feed", () => {
             "/mock-images/vinted-1.svg",
         );
 
+        await preview.click();
+        await expect(preview).toBeVisible();
+        const photo = await preview.boundingBox();
+        await page.mouse.click(photo!.x - 5, photo!.y + 6);
+        await expect(preview).toBeHidden();
+        await nikeCard.getByRole("button", { name: /Open photos/ }).click();
+        await expect(preview).toBeVisible();
+        await page
+            .getByRole("dialog", { name: /Nike/ })
+            .click({ position: { x: 2, y: 2 } });
+        await expect(preview).toBeHidden();
+        await nikeCard.getByRole("button", { name: /Open photos/ }).click();
         await page.keyboard.press("Escape");
         await expect(preview).toBeHidden();
     });
@@ -459,5 +502,119 @@ test.describe("dashboard feed", () => {
                 localStorage.getItem("vintrack.browserAlerts.enabled"),
             ),
         ).toBe("false");
+    });
+
+    test("shows item actions only for an active Vinted session", async ({
+        page,
+    }) => {
+        let account = { linked: true, status: "needs_browser_sync" };
+        let likesRequests = 0;
+        await page.route("**/api/account", (route) =>
+            route.fulfill({ json: account }),
+        );
+        await page.route("**/api/notifications**", (route) =>
+            route.fulfill({ json: [] }),
+        );
+        await page.route("**/api/items/liked", (route) => {
+            likesRequests++;
+            return route.fulfill({ json: { item_ids: [] } });
+        });
+        await page.route("**/api/items/like", (route) =>
+            route.fulfill({
+                status: 401,
+                json: { code: "vinted_session_refresh_required" },
+            }),
+        );
+
+        await page.goto("/feed");
+        const card = page.getByTestId("item-card").first();
+        const actions = card.getByRole("button", {
+            name: /^(Like item|Buy now|Make an offer|Send message to seller)$/,
+        });
+        await expect(
+            card.getByRole("link", { name: "Open listing" }),
+        ).toBeVisible();
+        await expect(
+            card.getByRole("button", { name: /Open photos/ }),
+        ).toBeVisible();
+        await expect(actions).toHaveCount(0);
+        expect(likesRequests).toBe(0);
+
+        async function refreshStatus(status: string) {
+            account = { linked: true, status };
+            await page.evaluate(() =>
+                document.dispatchEvent(new Event("visibilitychange")),
+            );
+        }
+
+        await refreshStatus("active");
+        await expect(actions).toHaveCount(4);
+        await card.getByRole("button", { name: "Make an offer" }).click();
+        await expect(
+            page.getByRole("dialog", { name: "Make an Offer" }),
+        ).toBeVisible();
+        await refreshStatus("degraded");
+        await expect(actions).toHaveCount(0);
+        await expect(
+            page.getByRole("dialog", { name: "Make an Offer" }),
+        ).toHaveCount(0);
+
+        await refreshStatus("active");
+        await expect(actions).toHaveCount(4);
+        await card
+            .getByRole("button", { name: "Like item", exact: true })
+            .click();
+        await expect(actions).toHaveCount(0);
+        await expect(
+            card.getByRole("link", { name: "Open listing" }),
+        ).toBeVisible();
+    });
+
+    test("switches feed layout without losing filters, likes or photo controls", async ({
+        page,
+    }) => {
+        await page.route("**/api/account", (route) =>
+            route.fulfill({ json: { linked: true, status: "active" } }),
+        );
+        await page.route("**/api/items/liked", (route) =>
+            route.fulfill({ json: { item_ids: [] } }),
+        );
+        await page.route("**/api/items/like", (route) =>
+            route.fulfill({ json: { success: true } }),
+        );
+        await page.route("**/api/notifications**", (route) =>
+            route.fulfill({ json: [] }),
+        );
+        await page.goto("/feed");
+        await expect(page.getByTestId("item-card").first()).toBeVisible();
+        await page.keyboard.press("/");
+        await page
+            .getByRole("searchbox", { name: "Search feed items" })
+            .fill("Nike");
+        await page.getByRole("button", { name: "List view" }).click();
+        const card = page.getByTestId("item-card");
+        await expect(card).toHaveCount(1);
+        await expect(card).toHaveCSS("display", "grid");
+        await card
+            .getByRole("link", { name: "Open listing" })
+            .click({ trial: true });
+        await card
+            .getByRole("button", { name: "Like item", exact: true })
+            .click();
+        await expect(
+            card.getByRole("button", { name: "Unlike item" }),
+        ).toHaveAttribute("aria-pressed", "true");
+        await card.getByRole("button", { name: /Open photos/ }).click();
+        const gallery = page.getByRole("dialog", { name: /Nike/ });
+        await gallery.getByRole("button", { name: "Next photo" }).click();
+        await expect(gallery.getByText("2 / 3")).toBeVisible();
+        await page.keyboard.press("ArrowLeft");
+        await expect(gallery.getByText("1 / 3")).toBeVisible();
+        await gallery.getByRole("button", { name: "Close photos" }).click();
+        await page.getByRole("button", { name: "Grid view" }).click();
+        await expect(card).toHaveCount(1);
+        await expect(
+            card.getByRole("button", { name: "Unlike item" }),
+        ).toBeVisible();
     });
 });

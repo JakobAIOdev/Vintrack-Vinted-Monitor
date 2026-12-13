@@ -171,20 +171,9 @@ test("guide screenshots follow the selected theme, persist it, and respect syste
         await expect(light).toBeVisible();
         await expect(dark).toBeHidden();
         await expect(light).toHaveAttribute("href", image.src);
-        const openNavigation = page.getByRole("button", {
-            name: "Open navigation",
-            exact: true,
-        });
-        const usesNavigationDrawer = await openNavigation.isVisible();
-        if (usesNavigationDrawer) await openNavigation.click();
         await page
             .getByRole("button", { name: "Toggle color theme", exact: true })
-            .first()
             .click();
-        if (usesNavigationDrawer)
-            await page
-                .getByRole("button", { name: "Close navigation", exact: true })
-                .click();
         await expect(dark).toBeVisible();
         await expect(light).toBeHidden();
         await expect(dark).toHaveAttribute("href", image.darkSrc);

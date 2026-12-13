@@ -1,4 +1,24 @@
+import { InfinityIcon } from "lucide-react";
+
 export type OwnProxyUsage = { activeCount: number; activeLimit: number | null };
+
+export function ProxyUsageCount({ activeCount, activeLimit }: OwnProxyUsage) {
+    return (
+        <span className="whitespace-nowrap">
+            {activeCount} /{" "}
+            {activeLimit ?? (
+                <span title="Unlimited">
+                    <span className="max-sm:sr-only">Unlimited</span>
+                    <InfinityIcon
+                        aria-hidden="true"
+                        className="inline size-3.5 sm:hidden"
+                    />
+                </span>
+            )}
+            <span className="sr-only"> active</span>
+        </span>
+    );
+}
 
 export function OwnProxyUsageSummary({
     usage,
@@ -13,19 +33,14 @@ export function OwnProxyUsageSummary({
     if (appearance === "inline") {
         return (
             <div
-                className={`flex min-w-0 flex-wrap items-center gap-1.5 text-sm ${
+                className={`flex min-w-0 flex-wrap items-center gap-1 text-xs ${
                     limitReached
                         ? "text-amber-700 dark:text-amber-300"
                         : "text-muted-foreground"
                 }`}
             >
-                <span className="text-foreground font-medium">
-                    Own proxies:
-                </span>
-                <span>
-                    {usage.activeCount} / {usage.activeLimit ?? "Unlimited"}{" "}
-                    active
-                </span>
+                <span>Own proxies:</span>
+                <ProxyUsageCount {...usage} />
                 {limitReached ? (
                     <span className="text-xs">
                         · Limit reached. New own proxy monitors are saved

@@ -23,7 +23,7 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { CompactSearch } from "@/components/compact-search";
+import { SearchField } from "@/components/search-field";
 import { Label } from "@/components/ui/label";
 import { getRegionLabel, REGIONS } from "@/lib/regions";
 import {
@@ -380,7 +380,7 @@ export function ProxiesClient({
         <div className="mx-auto max-w-5xl space-y-5">
             <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
                 <div>
-                    <h1 className="text-2xl font-bold tracking-tight">
+                    <h1 className="text-2xl font-semibold tracking-tight">
                         Proxy Groups
                     </h1>
                     <p className="text-muted-foreground mt-0.5 text-sm">
@@ -401,7 +401,7 @@ export function ProxiesClient({
                 </Button>
             </div>
 
-            <section className="border-border/70 overflow-hidden rounded-lg border">
+            <section className="surface bg-card overflow-hidden rounded-xl border">
                 <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex min-w-0 items-start gap-3">
                         <span className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-md">
@@ -586,7 +586,7 @@ export function ProxiesClient({
                         </p>
                     </div>
                     {(groups.length > 0 || hasFilters) && (
-                        <CompactSearch
+                        <SearchField
                             value={search}
                             onChange={setSearch}
                             label="Search proxy groups"

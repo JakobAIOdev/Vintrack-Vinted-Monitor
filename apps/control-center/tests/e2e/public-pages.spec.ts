@@ -105,7 +105,9 @@ test.describe("public pages", () => {
             );
         }
         for (const route of MARKETING_PAGES) {
-            expect(sitemap).toContain(route === "/" ? "/</loc>" : `${route}</loc>`);
+            expect(sitemap).toContain(
+                route === "/" ? "/</loc>" : `${route}</loc>`,
+            );
         }
         expect(sitemap.match(/<url>/g)).toHaveLength(MARKETING_PAGES.length);
     });
@@ -115,7 +117,9 @@ test.describe("public pages", () => {
 
         await expect(page).toHaveTitle(/Login/i);
         await expect(
-            page.getByRole("heading", { name: /Sign in to your Vinted monitors/i }),
+            page.getByRole("heading", {
+                name: /Sign in to your Vinted monitors/i,
+            }),
         ).toBeVisible();
         await expect(
             page.getByRole("button", { name: /Continue with/i }),
@@ -125,4 +129,62 @@ test.describe("public pages", () => {
             /noindex, nofollow/,
         );
     });
+});
+
+test("cycles through sample listings and opens product pages from the mobile menu", async ({
+    page,
+    isMobile,
+}) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    const examples = page.getByRole("group", {
+        name: "Example listing alerts",
+    });
+    await examples.getByRole("button", { name: "Next example" }).click();
+    await expect(
+        examples.getByRole("button", { name: "Preview Canvas work jacket" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await examples.getByRole("button", { name: "Next example" }).click();
+    await expect(
+        examples.getByRole("button", { name: "Preview Grey low tops" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    if (isMobile) {
+        const menu = page.getByRole("button", { name: "Browse Vintrack" });
+        await menu.click();
+        await page.getByRole("menuitem", { name: "Price tracker" }).click();
+        await expect(page).toHaveURL(/\/vinted-price-tracker$/);
+        await expect(page.getByRole("menu")).toBeHidden();
+    }
+});
+
+test("previews the dashboard locally and keeps both sets of home actions styled", async ({
+    page,
+}) => {
+    await page.goto("/");
+    const demo = page.getByRole("group", { name: "Dashboard preview" });
+    await demo.getByRole("button", { name: "Pause Vintage sneakers" }).click();
+    await expect(
+        demo.getByRole("button", { name: "Start Vintage sneakers" }),
+    ).toBeVisible();
+    await demo.getByRole("button", { name: "Live Feed" }).click();
+    const sneakers = demo.getByRole("button", { name: /Grey low tops/ });
+    await expect(sneakers).toHaveAttribute("aria-pressed", "true");
+    const shell = demo.getByRole("button", { name: /Technical shell/ });
+    await shell.click();
+    await expect(shell).toHaveAttribute("aria-pressed", "true");
+    await expect(
+        demo.getByText("Hiking shells", { exact: true }),
+    ).toBeVisible();
+    await demo.getByRole("button", { name: "Dashboard" }).click();
+    await expect(
+        demo.getByRole("button", { name: "Start Vintage sneakers" }),
+    ).toBeVisible();
+    for (const name of ["Start monitoring", "Self-host Vintrack"]) {
+        const links = page.getByRole("link", { name, exact: true });
+        await expect(links).toHaveCount(2);
+        for (const link of await links.all()) {
+            await expect(link).toHaveAttribute("data-slot", "button");
+            await expect(link).toHaveCSS("height", "40px");
+        }
+    }
 });

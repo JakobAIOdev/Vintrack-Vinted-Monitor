@@ -8,10 +8,7 @@ import {
     ArrowLeft,
     PauseCircle,
     PlayCircle,
-    Trash2,
     Tag,
-    Globe,
-    Zap,
     Pencil,
     Timer,
     Clock3,
@@ -40,6 +37,7 @@ import {
     ProxyHealthCard,
 } from "@/components/monitors/proxy-health";
 import { MonitorLiveProvider } from "@/components/monitors/monitor-live-context";
+import { MonitorActionsMenu } from "@/components/monitors/monitor-actions-menu";
 import { MonitorItemCount } from "@/components/monitors/monitor-item-count";
 import { MonitorMetricsDialog } from "@/components/monitors/monitor-metrics-dialog";
 import { getBannedSellerIds, visibleSellerWhere } from "@/lib/seller-bans";
@@ -210,237 +208,186 @@ export default async function MonitorPage({
     return (
         <MonitorLiveProvider initialItemCount={visibleItemCount}>
             <div className="space-y-6">
-                <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
-                    <div className="flex min-w-0 items-center gap-3">
-                        <Link href="/dashboard">
-                            <Button
-                                variant="outline"
-                                size="icon"
-                                className="h-8 w-8"
-                            >
-                                <ArrowLeft className="h-4 w-4" />
-                            </Button>
+                <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 gap-y-2 md:grid-cols-[auto_minmax(0,1fr)_auto]">
+                    <Button
+                        asChild
+                        size="icon-sm"
+                        variant="ghost"
+                        className="text-muted-foreground"
+                    >
+                        <Link href="/dashboard" aria-label="Back to dashboard">
+                            <ArrowLeft className="size-4" />
                         </Link>
+                    </Button>
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <h1 className="min-w-0 text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">
+                            {monitor.name}
+                        </h1>
+                        {monitor.status === "active" ? (
+                            <ProxyHealthCard
+                                monitorId={monitor.id}
+                                className="shrink-0"
+                            />
+                        ) : (
+                            <MonitorLifecycleStatus
+                                indicator="dot"
+                                status={monitor.status ?? "paused"}
+                                className="shrink-0"
+                            />
+                        )}
+                    </div>
 
-                        <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                                <h1 className="min-w-0 text-2xl font-semibold tracking-tight">
-                                    {monitor.name}
-                                </h1>
-                                {monitor.status === "active" ? (
-                                    <ProxyHealthCard
-                                        monitorId={monitor.id}
-                                        className="shrink-0"
-                                    />
-                                ) : (
-                                    <MonitorLifecycleStatus
-                                        status={monitor.status ?? "paused"}
-                                        className="shrink-0"
-                                    />
-                                )}
-                            </div>
-
-                            <div className="text-muted-foreground mt-1 flex flex-wrap items-center gap-3 text-sm">
-                                {monitor.query && (
-                                    <>
-                                        <span>Keywords: {monitor.query}</span>
-                                        <span className="text-muted-foreground/50">
-                                            ·
-                                        </span>
-                                    </>
-                                )}
-                                <span>ID: {monitor.id}</span>
-                                {monitor.price_max && (
-                                    <>
-                                        <span className="text-muted-foreground/50">
-                                            ·
-                                        </span>
-                                        <span className="flex items-center gap-1">
-                                            <Tag className="h-3 w-3" /> Max{" "}
-                                            {monitor.price_max}{" "}
-                                            {getRegionCurrencyCode(
-                                                monitor.region,
-                                            )}
-                                        </span>
-                                    </>
-                                )}
-                                <span className="text-muted-foreground/50">
-                                    ·
-                                </span>
-                                <MonitorItemCount />
-                                <span className="text-muted-foreground/50">
-                                    ·
-                                </span>
-                                <span>{getRegionLabel(monitor.region)}</span>
-                                <span className="text-muted-foreground/50">
-                                    ·
-                                </span>
+                    <div className="col-span-full min-w-0 md:col-start-2">
+                        <div className="monitor-details text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 overflow-hidden text-[13px] [overflow-wrap:anywhere]">
+                            {monitor.query && <span>{monitor.query}</span>}
+                            {monitor.price_max && (
                                 <span className="flex items-center gap-1">
-                                    <Timer className="h-3 w-3" />{" "}
-                                    {formatQueryDelay(monitor.query_delay_ms)}
+                                    <Tag className="size-3" /> Max{" "}
+                                    {monitor.price_max}{" "}
+                                    {getRegionCurrencyCode(monitor.region)}
                                 </span>
-                                {monitor.quiet_hours_enabled && (
-                                    <>
-                                        <span className="text-muted-foreground/50">
-                                            ·
-                                        </span>
-                                        <span
-                                            className="flex items-center gap-1"
-                                            title={monitor.quiet_hours_timezone}
-                                        >
-                                            <Clock3 className="h-3 w-3" />
-                                            {formatQuietHours({
-                                                enabled: true,
-                                                startMinute:
-                                                    monitor.quiet_hours_start_minute,
-                                                endMinute:
-                                                    monitor.quiet_hours_end_minute,
-                                                mode:
-                                                    monitor.quiet_hours_mode ===
-                                                    "slow"
-                                                        ? "slow"
-                                                        : "pause",
-                                                delayMs:
-                                                    monitor.quiet_hours_delay_ms,
-                                                timezone:
-                                                    monitor.quiet_hours_timezone,
-                                            })}
-                                        </span>
-                                    </>
-                                )}
-                                <span className="text-muted-foreground/50">
-                                    ·
+                            )}
+                            <MonitorItemCount />
+                            <span>{getRegionLabel(monitor.region)}</span>
+                            <span className="flex items-center gap-1">
+                                <Timer className="size-3" />{" "}
+                                {formatQueryDelay(monitor.query_delay_ms)}
+                            </span>
+                            {monitor.quiet_hours_enabled && (
+                                <span
+                                    className="flex items-center gap-1"
+                                    title={monitor.quiet_hours_timezone}
+                                >
+                                    <Clock3 className="size-3" />
+                                    {formatQuietHours({
+                                        enabled: true,
+                                        startMinute:
+                                            monitor.quiet_hours_start_minute,
+                                        endMinute:
+                                            monitor.quiet_hours_end_minute,
+                                        mode:
+                                            monitor.quiet_hours_mode === "slow"
+                                                ? "slow"
+                                                : "pause",
+                                        delayMs: monitor.quiet_hours_delay_ms,
+                                        timezone: monitor.quiet_hours_timezone,
+                                    })}
                                 </span>
-                                {monitor.proxy_source === "free" ? (
-                                    <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                                        <Globe className="h-3 w-3" /> Free Proxy
-                                        Pool
-                                    </span>
-                                ) : monitor.proxy_group ? (
-                                    <span className="flex items-center gap-1">
-                                        <Globe className="h-3 w-3" />{" "}
-                                        {monitor.proxy_group.name}
-                                    </span>
-                                ) : (
-                                    <span className="flex items-center gap-1 text-amber-600 dark:text-amber-500">
-                                        <Zap className="h-3 w-3" /> Server
-                                        Proxies
-                                    </span>
-                                )}
-                            </div>
+                            )}
+                            <span>
+                                {monitor.proxy_source === "free"
+                                    ? "Free Proxy Pool"
+                                    : (monitor.proxy_group?.name ??
+                                      "Server Proxies")}
+                            </span>
+                        </div>
 
-                            {(monitor.catalog_ids ||
-                                monitor.brand_ids ||
-                                monitor.color_ids ||
-                                monitor.status_ids ||
-                                monitor.video_game_platform_ids ||
-                                monitor.size_id ||
-                                monitor.allowed_countries ||
-                                (monitor.min_seller_rating != null &&
-                                    monitor.min_seller_rating_count !=
-                                        null)) && (
-                                <div className="mt-2 flex flex-wrap gap-1">
-                                    {monitor.allowed_countries && (
+                        {(monitor.catalog_ids ||
+                            monitor.brand_ids ||
+                            monitor.color_ids ||
+                            monitor.status_ids ||
+                            monitor.video_game_platform_ids ||
+                            monitor.size_id ||
+                            monitor.allowed_countries ||
+                            (monitor.min_seller_rating != null &&
+                                monitor.min_seller_rating_count != null)) && (
+                            <div className="mt-2 flex flex-wrap gap-1">
+                                {monitor.allowed_countries && (
+                                    <span
+                                        className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-400"
+                                        title={`Only items from: ${monitor.allowed_countries}`}
+                                    >
+                                        {getRegionFlags(
+                                            monitor.allowed_countries,
+                                        ).join(" ")}
+                                    </span>
+                                )}
+                                {monitor.min_seller_rating != null &&
+                                    monitor.min_seller_rating_count != null && (
                                         <span
-                                            className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-400"
-                                            title={`Only items from: ${monitor.allowed_countries}`}
+                                            className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300"
+                                            title="Unrated or unavailable sellers are excluded"
                                         >
-                                            {getRegionFlags(
-                                                monitor.allowed_countries,
-                                            ).join(" ")}
+                                            ★ ≥{" "}
+                                            {monitor.min_seller_rating.toFixed(
+                                                1,
+                                            )}{" "}
+                                            · {monitor.min_seller_rating_count}+
+                                            ratings
                                         </span>
                                     )}
-                                    {monitor.min_seller_rating != null &&
-                                        monitor.min_seller_rating_count !=
-                                            null && (
-                                            <span
-                                                className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300"
-                                                title="Unrated or unavailable sellers are excluded"
-                                            >
-                                                ★ ≥{" "}
-                                                {monitor.min_seller_rating.toFixed(
-                                                    1,
-                                                )}{" "}
-                                                ·{" "}
-                                                {
-                                                    monitor.min_seller_rating_count
-                                                }
-                                                + ratings
-                                            </span>
-                                        )}
-                                    {categoryLabels.map((label) => (
+                                {categoryLabels.map((label) => (
+                                    <span
+                                        key={`cat-${label}`}
+                                        className="inline-flex items-center rounded-md border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-medium text-violet-700 dark:border-violet-500/20 dark:bg-violet-500/10 dark:text-violet-400"
+                                    >
+                                        {label}
+                                    </span>
+                                ))}
+                                {monitor.brand_ids &&
+                                    getBrandLabels(
+                                        monitor.brand_ids,
+                                        memberBrandLabels,
+                                    ).map((label) => (
                                         <span
-                                            key={`cat-${label}`}
-                                            className="inline-flex items-center rounded-md border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-medium text-violet-700 dark:border-violet-500/20 dark:bg-violet-500/10 dark:text-violet-400"
+                                            key={`brand-${label}`}
+                                            className="inline-flex items-center rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-400"
                                         >
                                             {label}
                                         </span>
                                     ))}
-                                    {monitor.brand_ids &&
-                                        getBrandLabels(
-                                            monitor.brand_ids,
-                                            memberBrandLabels,
-                                        ).map((label) => (
+                                {monitor.color_ids &&
+                                    getColorLabels(monitor.color_ids).map(
+                                        (label) => (
                                             <span
-                                                key={`brand-${label}`}
-                                                className="inline-flex items-center rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-400"
+                                                key={`color-${label}`}
+                                                className="inline-flex items-center rounded-md border border-pink-200 bg-pink-50 px-1.5 py-0.5 text-[10px] font-medium text-pink-700 dark:border-pink-500/20 dark:bg-pink-500/10 dark:text-pink-400"
                                             >
                                                 {label}
                                             </span>
-                                        ))}
-                                    {monitor.color_ids &&
-                                        getColorLabels(monitor.color_ids).map(
-                                            (label) => (
-                                                <span
-                                                    key={`color-${label}`}
-                                                    className="inline-flex items-center rounded-md border border-pink-200 bg-pink-50 px-1.5 py-0.5 text-[10px] font-medium text-pink-700 dark:border-pink-500/20 dark:bg-pink-500/10 dark:text-pink-400"
-                                                >
-                                                    {label}
-                                                </span>
-                                            ),
-                                        )}
-                                    {monitor.status_ids &&
-                                        getStatusLabels(
-                                            monitor.status_ids,
-                                            getStatusLocaleForRegionCodes(
-                                                monitor.allowed_countries,
-                                                monitor.region,
-                                            ),
-                                        ).map((label) => (
-                                            <span
-                                                key={`status-${label}`}
-                                                className="inline-flex items-center rounded-md border border-cyan-200 bg-cyan-50 px-1.5 py-0.5 text-[10px] font-medium text-cyan-700 dark:border-cyan-500/20 dark:bg-cyan-500/10 dark:text-cyan-400"
-                                                title={label}
-                                            >
-                                                {label}
-                                            </span>
-                                        ))}
-                                    {monitor.video_game_platform_ids &&
-                                        getVideoGamePlatformLabels(
-                                            monitor.video_game_platform_ids,
-                                        ).map((label) => (
-                                            <span
-                                                key={`platform-${label}`}
-                                                className="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-400"
-                                            >
-                                                {label}
-                                            </span>
-                                        ))}
-                                    {monitor.size_id &&
-                                        sizeLabels.map((label, index) => (
-                                            <span
-                                                key={`size-${monitor.id}-${index}`}
-                                                className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-400"
-                                            >
-                                                {label}
-                                            </span>
-                                        ))}
-                                </div>
-                            )}
-                        </div>
+                                        ),
+                                    )}
+                                {monitor.status_ids &&
+                                    getStatusLabels(
+                                        monitor.status_ids,
+                                        getStatusLocaleForRegionCodes(
+                                            monitor.allowed_countries,
+                                            monitor.region,
+                                        ),
+                                    ).map((label) => (
+                                        <span
+                                            key={`status-${label}`}
+                                            className="inline-flex items-center rounded-md border border-cyan-200 bg-cyan-50 px-1.5 py-0.5 text-[10px] font-medium text-cyan-700 dark:border-cyan-500/20 dark:bg-cyan-500/10 dark:text-cyan-400"
+                                            title={label}
+                                        >
+                                            {label}
+                                        </span>
+                                    ))}
+                                {monitor.video_game_platform_ids &&
+                                    getVideoGamePlatformLabels(
+                                        monitor.video_game_platform_ids,
+                                    ).map((label) => (
+                                        <span
+                                            key={`platform-${label}`}
+                                            className="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-400"
+                                        >
+                                            {label}
+                                        </span>
+                                    ))}
+                                {monitor.size_id &&
+                                    sizeLabels.map((label, index) => (
+                                        <span
+                                            key={`size-${monitor.id}-${index}`}
+                                            className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-400"
+                                        >
+                                            {label}
+                                        </span>
+                                    ))}
+                            </div>
+                        )}
                     </div>
 
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <div className="col-span-full flex flex-wrap items-center gap-1.5 md:col-start-3 md:row-start-1 md:justify-end">
                         <AccountAutomations
                             monitorId={monitor.id}
                             monitorName={monitor.name}
@@ -464,16 +411,22 @@ export default async function MonitorPage({
                                 createdAt: attempt.created_at.toISOString(),
                             }))}
                         />
-                        <Link href={`/monitors/${monitor.id}/edit`}>
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                className="text-muted-foreground border-border hover:bg-muted h-8 text-xs font-medium"
+                        <Button
+                            asChild
+                            variant="outline"
+                            size="sm"
+                            className="text-muted-foreground gap-1.5 text-xs max-[360px]:w-8 max-[360px]:p-0"
+                        >
+                            <Link
+                                href={`/monitors/${monitor.id}/edit`}
+                                title="Edit"
                             >
-                                <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit
-                            </Button>
-                        </Link>
-
+                                <Pencil className="size-3.5" />
+                                <span className="max-[360px]:sr-only">
+                                    Edit
+                                </span>
+                            </Link>
+                        </Button>
                         <form action={toggleAction}>
                             <Button
                                 variant="outline"
@@ -487,7 +440,7 @@ export default async function MonitorPage({
                                           )
                                         : undefined
                                 }
-                                className={`h-8 text-xs font-medium ${
+                                className={`h-8 gap-1.5 text-xs font-medium ${
                                     monitor.status === "active"
                                         ? "border-amber-200 text-amber-600 hover:bg-amber-50 dark:border-amber-500/20 dark:text-amber-500 dark:hover:bg-amber-500/10"
                                         : "border-emerald-200 text-emerald-600 hover:bg-emerald-50 dark:border-emerald-500/20 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
@@ -495,12 +448,12 @@ export default async function MonitorPage({
                             >
                                 {monitor.status === "active" ? (
                                     <>
-                                        <PauseCircle className="mr-1.5 h-3.5 w-3.5" />{" "}
+                                        <PauseCircle className="size-3.5" />{" "}
                                         Pause
                                     </>
                                 ) : (
                                     <>
-                                        <PlayCircle className="mr-1.5 h-3.5 w-3.5" />{" "}
+                                        <PlayCircle className="size-3.5" />{" "}
                                         {maintenanceEnabled
                                             ? "Paused for maintenance"
                                             : "Resume"}
@@ -509,15 +462,11 @@ export default async function MonitorPage({
                             </Button>
                         </form>
 
-                        <form action={deleteAction}>
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-8 border-red-200 text-xs font-medium text-red-500 hover:bg-red-50 hover:text-red-600 dark:border-red-500/20 dark:text-red-400 dark:hover:bg-red-500/10 dark:hover:text-red-300"
-                            >
-                                <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Delete
-                            </Button>
-                        </form>
+                        <MonitorActionsMenu
+                            monitorId={monitor.id}
+                            monitorName={monitor.name}
+                            deleteAction={deleteAction}
+                        />
                     </div>
                 </div>
 

@@ -1,7 +1,7 @@
 "use client";
 
+import { LinkAccountPrompt } from "@/components/account/link-account-prompt";
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { toast } from "sonner";
 import {
     Copy,
@@ -99,12 +99,12 @@ export function CheckoutLinksClient() {
     if (accountLoading) {
         return (
             <div className="space-y-4">
-                <div className="bg-muted h-10 w-56 animate-pulse rounded-lg" />
+                <div className="ui-skeleton h-10 w-56 rounded-lg" />
                 <div className="grid gap-4">
                     {Array.from({ length: 4 }).map((_, index) => (
                         <div
                             key={index}
-                            className="bg-muted/50 h-40 animate-pulse rounded-xl"
+                            className="ui-skeleton h-40 rounded-xl"
                         />
                     ))}
                 </div>
@@ -114,21 +114,11 @@ export function CheckoutLinksClient() {
 
     if (!linked) {
         return (
-            <div className="flex h-[60vh] flex-col items-center justify-center px-4 text-center">
-                <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-blue-500/10 text-blue-500">
-                    <Link2 className="h-8 w-8" />
-                </div>
-                <h2 className="text-2xl font-semibold tracking-tight">
-                    Vinted Account Not Linked
-                </h2>
-                <p className="text-muted-foreground mt-1.5 max-w-sm">
-                    Link your Vinted account first. Saved checkout and payment
-                    links will show up here after a buy attempt.
-                </p>
-                <Button asChild className="mt-6">
-                    <Link href="/account">Go to Account Settings</Link>
-                </Button>
-            </div>
+            <LinkAccountPrompt
+                title="Checkout Links"
+                icon={Link2}
+                description="Find saved checkout and payment links after a purchase attempt."
+            />
         );
     }
 
@@ -140,7 +130,7 @@ export function CheckoutLinksClient() {
                         Checkout Links
                     </h1>
                     <p className="text-muted-foreground mt-0.5 text-sm">
-                        Recent checkout URLs saved from your buy attempts.
+                        Reopen a recent checkout or copy a payment link.
                     </p>
                 </div>
                 <Button
@@ -163,7 +153,7 @@ export function CheckoutLinksClient() {
                         <Card
                             key={`${entry.purchase_id || entry.transaction_id || entry.item_id}-${index}`}
                         >
-                            <CardHeader className="gap-3">
+                            <CardHeader className="gap-3 pb-4">
                                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                                     <div className="space-y-1">
                                         <CardTitle className="text-base">
@@ -185,33 +175,37 @@ export function CheckoutLinksClient() {
                                 </div>
                             </CardHeader>
                             <CardContent className="space-y-4">
-                                <div className="grid gap-3 text-sm sm:grid-cols-3">
-                                    <div className="border-border/70 bg-muted/30 rounded-md border p-3">
-                                        <span className="text-muted-foreground text-xs font-medium">
-                                            Purchase ID
-                                        </span>
-                                        <p className="mt-1 font-medium break-all">
-                                            {entry.purchase_id || "—"}
-                                        </p>
+                                <details className="group">
+                                    <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer text-xs font-medium">
+                                        Purchase details
+                                    </summary>
+                                    <div className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+                                        <div className="border-border/70 bg-muted/30 rounded-md border p-3">
+                                            <span className="text-muted-foreground text-xs font-medium">
+                                                Purchase ID
+                                            </span>
+                                            <p className="mt-1 font-medium break-all">
+                                                {entry.purchase_id || "—"}
+                                            </p>
+                                        </div>
+                                        <div className="border-border/70 bg-muted/30 rounded-md border p-3">
+                                            <span className="text-muted-foreground text-xs font-medium">
+                                                Transaction
+                                            </span>
+                                            <p className="mt-1 font-medium">
+                                                {entry.transaction_id || "—"}
+                                            </p>
+                                        </div>
+                                        <div className="border-border/70 bg-muted/30 rounded-md border p-3">
+                                            <span className="text-muted-foreground text-xs font-medium">
+                                                Seller
+                                            </span>
+                                            <p className="mt-1 font-medium">
+                                                {entry.seller_id || "—"}
+                                            </p>
+                                        </div>
                                     </div>
-                                    <div className="border-border/70 bg-muted/30 rounded-md border p-3">
-                                        <span className="text-muted-foreground text-xs font-medium">
-                                            Transaction
-                                        </span>
-                                        <p className="mt-1 font-medium">
-                                            {entry.transaction_id || "—"}
-                                        </p>
-                                    </div>
-                                    <div className="border-border/70 bg-muted/30 rounded-md border p-3">
-                                        <span className="text-muted-foreground text-xs font-medium">
-                                            Seller
-                                        </span>
-                                        <p className="mt-1 font-medium">
-                                            {entry.seller_id || "—"}
-                                        </p>
-                                    </div>
-                                </div>
-
+                                </details>
                                 <div className="space-y-3">
                                     {entry.payment_url ? (
                                         <div className="rounded-lg border border-emerald-200/70 bg-emerald-50/50 p-3 dark:border-emerald-500/20 dark:bg-emerald-500/10">
@@ -221,7 +215,7 @@ export function CheckoutLinksClient() {
                                                     Payment URL
                                                 </span>
                                             </div>
-                                            <p className="text-muted-foreground text-xs break-all">
+                                            <p className="text-muted-foreground max-h-20 overflow-y-auto text-xs leading-5 break-all">
                                                 {entry.payment_url}
                                             </p>
                                             <div className="mt-3 flex flex-wrap gap-2">
@@ -265,7 +259,7 @@ export function CheckoutLinksClient() {
                                                     Checkout URL
                                                 </span>
                                             </div>
-                                            <p className="text-muted-foreground text-xs break-all">
+                                            <p className="text-muted-foreground max-h-20 overflow-y-auto text-xs leading-5 break-all">
                                                 {entry.checkout_url}
                                             </p>
                                             <div className="mt-3 flex flex-wrap gap-2">
@@ -314,7 +308,7 @@ export function CheckoutLinksClient() {
                     <p className="text-muted-foreground font-medium">
                         No checkout links saved yet
                     </p>
-                    <p className="text-muted-foreground/60 text-xs">
+                    <p className="text-muted-foreground text-xs">
                         After a buy attempt, the latest checkout URLs will
                         appear here.
                     </p>

@@ -21,9 +21,13 @@ automatic admin and separate data; it is not a public hosting configuration.
    - paste a Discord webhook URL into the monitor notification dialog;
    - select **Connect Telegram** and send the generated one-time command to the
      bot shown in the dialog.
-6. Open **Dashboard settings** to choose `Rich` or `Compact` item alerts
+6. Open **Dashboard settings** → **Alerts** to choose `Rich` or `Compact` item alerts
    independently for Discord and Telegram.
 7. Watch results in the monitor view, live feed, Discord, or Telegram.
+
+In **Live Feed**, switch between **Grid view** and **List view** to compare
+photos or scan prices. Switching views keeps your filters. To restore a seller
+you hid from your feeds, open **Dashboard settings** → **Banned sellers**.
 
 Open **Guide** in the app for detailed, task-based instructions covering
 monitors, notification channels, Price Watches, account linking, and common
@@ -278,8 +282,8 @@ webhook. Discord login credentials and Discord alert webhooks serve different
 purposes.
 
 For Telegram, first complete the operator's [bot and webhook setup](configuration.md#telegram),
-then use **Connect Telegram** in the dashboard. Select `Rich` or `Compact`
-alerts in **Dashboard settings**.
+then open **Dashboard settings** → **Telegram** and choose **Connect Telegram**. Select `Rich` or `Compact`
+alerts under **Dashboard settings** → **Alerts**.
 
 To link your Vinted account, follow the [self-hosted browser extension guide](browser-extension.md#self-hosted-domain).
 The public extension downloads do not connect to custom domains. Linking is

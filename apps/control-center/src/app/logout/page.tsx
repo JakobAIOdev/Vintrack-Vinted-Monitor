@@ -1,3 +1,4 @@
+import { LogoMark } from "@/components/logo-mark";
 import { auth, signOut } from "@/auth";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -29,14 +30,10 @@ export default async function LogoutPage() {
     }
 
     return (
-        <div className="bg-background text-foreground relative min-h-screen overflow-hidden">
+        <div className="auth-background text-foreground relative min-h-screen overflow-hidden">
             <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-6 sm:px-8">
                 <Link href="/dashboard" className="flex items-center gap-3">
-                    <div className="bg-foreground text-background flex h-8 w-8 items-center justify-center rounded-lg">
-                        <span className="text-sm leading-none font-semibold">
-                            V
-                        </span>
-                    </div>
+                    <LogoMark className="size-8" />
                     <p className="text-foreground text-[15px] font-semibold">
                         Vintrack
                     </p>
@@ -46,7 +43,7 @@ export default async function LogoutPage() {
             </header>
 
             <main className="mx-auto flex min-h-[calc(100vh-88px)] w-full max-w-6xl items-center justify-center px-6 pb-10 sm:px-8">
-                <div className="border-border/70 bg-card relative w-full max-w-xl overflow-hidden rounded-2xl border p-6 sm:p-8">
+                <div className="auth-panel bg-card relative w-full max-w-xl overflow-hidden rounded-2xl border p-6 shadow-xl shadow-slate-950/5 sm:p-8">
                     <div className="mb-6 space-y-4">
                         <div className="flex items-start gap-4">
                             <div className="space-y-2">
@@ -67,9 +64,9 @@ export default async function LogoutPage() {
                         </div>
                     </div>
 
-                    <div className="border-border/70 bg-background/70 rounded-xl border p-4">
+                    <div className="border-t pt-5">
                         <p className="text-muted-foreground mb-4 text-sm leading-6">
-                            After signing out you land on the main page
+                            You’ll return to the Vintrack home page.
                         </p>
 
                         <div className="flex flex-col gap-3 sm:flex-row">

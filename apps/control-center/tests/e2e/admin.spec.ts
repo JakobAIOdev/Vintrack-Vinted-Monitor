@@ -391,7 +391,7 @@ test.describe("admin running monitors", () => {
             getAdminMain(page).getByText("Live operations log"),
         ).toBeVisible();
         await expect(
-            getAdminMain(page).getByRole("textbox", {
+            getAdminMain(page).getByRole("searchbox", {
                 name: "Search operation logs",
             }),
         ).toBeVisible();

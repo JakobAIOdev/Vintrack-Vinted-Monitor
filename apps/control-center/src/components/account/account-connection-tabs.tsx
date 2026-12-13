@@ -54,11 +54,11 @@ export function AccountConnectionTabs({
     const StatusIcon = connected ? CheckCircle2 : Link2;
 
     return (
-        <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-3">
             <nav
                 aria-label="Account connections"
                 data-active={active}
-                className="account-connection-tabs border-border/70 bg-muted/60 relative isolate grid w-full max-w-[22rem] grid-cols-2 rounded-xl border p-1"
+                className="account-connection-tabs surface bg-card relative isolate grid w-full max-w-[22rem] grid-cols-2 rounded-xl border p-1"
             >
                 <span
                     aria-hidden="true"
@@ -87,7 +87,12 @@ export function AccountConnectionTabs({
             </nav>
             <p
                 role="status"
-                className="text-muted-foreground flex items-center gap-1.5 px-1 text-xs"
+                className={cn(
+                    "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium",
+                    connected
+                        ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                        : "bg-muted text-muted-foreground",
+                )}
             >
                 <StatusIcon aria-hidden="true" className="size-3.5 shrink-0" />
                 {current.label} · {current.status}

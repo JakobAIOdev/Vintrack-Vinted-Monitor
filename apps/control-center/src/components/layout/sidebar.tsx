@@ -23,7 +23,7 @@ import {
     TrendingDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { LogoMark } from "@/components/logo-mark";
 import { CreateMonitorLink } from "@/components/maintenance/create-monitor-link";
 import type { FeatureAccessResult, FeatureKey } from "@/lib/features";
 import {
@@ -71,6 +71,12 @@ const accountNavItems: NavItem[] = [
 ];
 
 const moreNavItems: NavItem[] = [
+    {
+        href: "/proxies",
+        label: "Proxy Groups",
+        icon: Globe,
+        feature: "proxy_groups",
+    },
     { href: "/guide", label: "Guide", icon: BookOpen },
     {
         href: "/checkout-links",
@@ -81,7 +87,9 @@ const moreNavItems: NavItem[] = [
     },
 ];
 
-const adminNavItems = [{ href: "/admin", label: "Admin Panel", icon: Shield }];
+const adminNavItems: NavItem[] = [
+    { href: "/admin", label: "Admin Panel", icon: Shield },
+];
 
 interface SidebarProps {
     user?: {
@@ -145,18 +153,25 @@ export function Sidebar({ user, isOpen, onClose, features }: SidebarProps) {
               .slice(0, 2)
         : "?";
 
+    const groups = [
+        { label: "Tracking", items: primaryNavItems, createMonitor: true },
+        { label: "My Vinted", items: accountNavItems },
+        {
+            label: "Tools",
+            items:
+                user?.role === "admin"
+                    ? [...moreNavItems, ...adminNavItems]
+                    : moreNavItems,
+        },
+    ];
     const navigation = (
         <>
-            <div className="border-sidebar-border/80 flex h-14 items-center justify-between border-b px-5">
+            <div className="border-sidebar-border/80 flex h-12 shrink-0 items-center justify-between border-b px-5">
                 <Link href="/dashboard" className="flex items-center gap-2">
-                    <div className="bg-sidebar-primary text-sidebar-primary-foreground flex h-7 w-7 items-center justify-center rounded-lg shadow-sm">
-                        <span className="text-xs font-bold">V</span>
-                    </div>
-                    <div className="flex items-baseline gap-1.5">
-                        <span className="text-[15px] font-semibold tracking-tight">
-                            Vintrack
-                        </span>
-                    </div>
+                    <LogoMark className="bg-sidebar-primary text-sidebar-primary-foreground size-7 rounded-lg font-bold" />
+                    <span className="text-[15px] font-semibold tracking-tight">
+                        Vintrack
+                    </span>
                 </Link>
                 <button
                     onClick={onClose}
@@ -170,237 +185,121 @@ export function Sidebar({ user, isOpen, onClose, features }: SidebarProps) {
 
             <nav
                 aria-label="Main navigation"
-                className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 py-3"
+                className="min-h-0 flex-1 overflow-y-auto px-3 py-4"
             >
-                <p className="text-muted-foreground mb-2 px-3 text-[11px] font-medium tracking-widest uppercase">
-                    Track
-                </p>
-
-                {primaryNavItems
-                    .filter(
-                        (item) =>
-                            !item.feature || features[item.feature].allowed,
-                    )
-                    .map((item) => {
-                        const isActive = isNavActive(item.href);
-                        return (
-                            <Link
-                                key={item.href}
-                                href={item.href}
-                                aria-current={isActive ? "page" : undefined}
-                                onClick={onClose}
-                                className={cn(
-                                    "flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors",
-                                    isActive
-                                        ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"
-                                        : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                                )}
-                            >
-                                <item.icon
-                                    className={cn(
-                                        "h-4 w-4",
-                                        isActive
-                                            ? "text-sidebar-primary-foreground"
-                                            : "text-muted-foreground",
-                                    )}
-                                />
-                                {item.label}
-                            </Link>
-                        );
-                    })}
-
-                {features.proxy_groups.allowed ? (
-                    <Link
-                        href="/proxies"
-                        aria-current={
-                            isNavActive("/proxies") ? "page" : undefined
-                        }
-                        onClick={onClose}
-                        className={cn(
-                            "mt-1 flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors",
-                            pathname === "/proxies" ||
-                                pathname.startsWith("/proxies/")
-                                ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"
-                                : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                        )}
+                {groups.map(({ label, items, createMonitor }) => (
+                    <div
+                        className="space-y-0.5 not-first:mt-3 [@media(min-height:820px)]:not-first:mt-5"
+                        key={label}
                     >
-                        <Globe className="h-4 w-4" />
-                        Proxy Groups
-                    </Link>
-                ) : null}
-
-                <div className="py-3">
-                    <CreateMonitorLink
-                        onClick={onClose}
-                        className="border-sidebar-border/80 text-muted-foreground hover:border-sidebar-foreground/20 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground flex items-center gap-2.5 rounded-lg border border-dashed px-3 py-2 text-[13px] font-medium transition-colors"
-                    >
-                        <PlusCircle className="text-muted-foreground h-4 w-4" />
-                        New Monitor
-                    </CreateMonitorLink>
-                </div>
-
-                <div className="border-sidebar-border/60 border-t pt-3">
-                    <p className="text-muted-foreground mb-2 px-3 text-[11px] font-medium tracking-widest uppercase">
-                        Account
-                    </p>
-                    {accountNavItems
-                        .filter(
-                            (item) =>
-                                !item.feature || features[item.feature].allowed,
-                        )
-                        .map((item) => {
-                            const isActive = isNavActive(item.href);
-                            return (
-                                <Link
-                                    key={item.href}
-                                    href={item.href}
-                                    aria-current={isActive ? "page" : undefined}
-                                    onClick={onClose}
-                                    className={cn(
-                                        "mb-1 flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors",
-                                        isActive
-                                            ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"
-                                            : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                                    )}
-                                >
-                                    <item.icon
-                                        className={cn(
-                                            "h-4 w-4",
-                                            isActive
-                                                ? "text-sidebar-primary-foreground"
-                                                : "text-muted-foreground",
-                                        )}
-                                    />
-                                    {item.label}
-                                    {item.href === "/account" &&
-                                        showAccountBadge && (
-                                            <span className="ml-auto rounded-full bg-blue-500 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-white uppercase">
-                                                New
-                                            </span>
-                                        )}
-                                </Link>
-                            );
-                        })}
-                </div>
-
-                <div className="border-sidebar-border/60 mt-3 border-t pt-3">
-                    <p className="text-muted-foreground mb-2 px-3 text-[11px] font-medium tracking-widest uppercase">
-                        Tools
-                    </p>
-                    <div className="space-y-0.5">
-                        {moreNavItems
+                        <p className="text-muted-foreground mb-1.5 px-3 text-[10px] font-semibold tracking-[0.12em] uppercase">
+                            {label}
+                        </p>
+                        {items
                             .filter(
                                 (item) =>
                                     !item.feature ||
                                     features[item.feature].allowed,
                             )
                             .map((item) => {
-                                const isActive = isNavActive(item.href);
+                                const active = isNavActive(item.href);
                                 return (
                                     <Link
                                         key={item.href}
                                         href={item.href}
-                                        aria-current={
-                                            isActive ? "page" : undefined
-                                        }
                                         onClick={onClose}
+                                        aria-current={
+                                            active ? "page" : undefined
+                                        }
                                         className={cn(
-                                            "flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors",
-                                            isActive
-                                                ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"
-                                                : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                                            "flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] transition-colors [@media(min-height:820px)]:py-2.5",
+                                            active
+                                                ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
+                                                : "text-muted-foreground hover:bg-sidebar-accent/65 hover:text-sidebar-foreground font-medium",
                                         )}
                                     >
-                                        <item.icon className="h-4 w-4 opacity-60" />
+                                        <item.icon
+                                            className={cn(
+                                                "size-4 shrink-0",
+                                                active &&
+                                                    "text-emerald-700 dark:text-emerald-400",
+                                            )}
+                                        />
                                         {item.label}
+                                        {item.href === "/account" &&
+                                            showAccountBadge && (
+                                                <span className="ml-auto rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300">
+                                                    New
+                                                </span>
+                                            )}
                                         {item.experimental && (
-                                            <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-amber-600 uppercase dark:text-amber-400">
-                                                <FlaskConical className="h-2.5 w-2.5" />
+                                            <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                                                <FlaskConical className="size-3" />
                                                 Exp
                                             </span>
                                         )}
                                     </Link>
                                 );
                             })}
+                        {createMonitor && (
+                            <CreateMonitorLink
+                                onClick={onClose}
+                                className="border-sidebar-border text-muted-foreground hover:border-sidebar-foreground/20 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground mt-2 flex items-center gap-2.5 rounded-lg border border-dashed px-3 py-2 text-[13px] font-medium transition-colors"
+                            >
+                                <PlusCircle className="size-4" />
+                                New Monitor
+                            </CreateMonitorLink>
+                        )}
                     </div>
-                </div>
-
-                {user?.role === "admin" && (
-                    <div className="pt-3">
-                        <p className="text-muted-foreground mb-2 px-3 text-[11px] font-medium tracking-widest uppercase">
-                            Admin
-                        </p>
-                        {adminNavItems.map((item) => {
-                            const isActive = isNavActive(item.href);
-                            return (
-                                <Link
-                                    key={item.href}
-                                    href={item.href}
-                                    aria-current={isActive ? "page" : undefined}
-                                    onClick={onClose}
-                                    className={cn(
-                                        "flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors",
-                                        isActive
-                                            ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"
-                                            : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                                    )}
-                                >
-                                    <item.icon
-                                        className={cn(
-                                            "h-4 w-4",
-                                            isActive
-                                                ? "text-sidebar-primary-foreground"
-                                                : "text-muted-foreground",
-                                        )}
-                                    />
-                                    {item.label}
-                                </Link>
-                            );
-                        })}
-                    </div>
-                )}
-
-                <div className="border-sidebar-border/60 mt-3 border-t pt-3">
-                    <p className="text-muted-foreground mb-2 px-3 text-[11px] font-medium tracking-widest uppercase">
-                        Community
-                    </p>
-                    <div className="space-y-0.5">
-                        <a
-                            href="https://discord.gg/WbEpEjaWjP"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium text-blue-700 transition-colors hover:bg-blue-50 hover:text-blue-800 dark:text-blue-500 dark:hover:bg-blue-500/12 dark:hover:text-blue-400"
-                        >
-                            <MessageCircle className="h-4 w-4" />
-                            Join Discord
-                        </a>
-                        <a
-                            href="https://github.com/JakobAIOdev/Vintrack-Vinted-Monitor"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="github-star-action flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium text-amber-700 transition-colors hover:bg-amber-50 hover:text-amber-800 dark:text-amber-500 dark:hover:bg-amber-500/12 dark:hover:text-amber-400"
-                        >
-                            <Star
-                                aria-hidden="true"
-                                className="github-star-icon h-4 w-4"
-                            />
-                            Star on GitHub
-                        </a>
-                        <a
-                            href={GITHUB_SPONSORS_URL}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium text-pink-700 transition-colors hover:bg-pink-50 hover:text-pink-800 dark:text-pink-500 dark:hover:bg-pink-500/12 dark:hover:text-pink-400"
-                        >
-                            <Heart className="h-4 w-4" />
-                            Sponsor Vintrack
-                        </a>
-                    </div>
-                </div>
+                ))}
             </nav>
 
             <div className="dashboard-navigation-footer border-sidebar-border/80 border-t p-3">
-                <ThemeToggle className="mb-3" />
+                <div className="text-muted-foreground mb-2 flex items-center justify-around gap-1">
+                    {[
+                        {
+                            label: "Join Discord",
+                            title: "Discord",
+                            icon: MessageCircle,
+                            href: "https://discord.gg/WbEpEjaWjP",
+                        },
+                        {
+                            label: "Star on GitHub",
+                            title: "Star GitHub",
+                            icon: Star,
+                            href: "https://github.com/JakobAIOdev/Vintrack-Vinted-Monitor",
+                        },
+                        {
+                            label: "Sponsor Vintrack",
+                            title: "Sponsor",
+                            icon: Heart,
+                            href: GITHUB_SPONSORS_URL,
+                        },
+                    ].map(({ label, title, icon: Icon, href }) => (
+                        <a
+                            key={href}
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={label}
+                            title={label}
+                            className={cn(
+                                "ui-action flex min-h-10 flex-1 flex-col items-center justify-center gap-1 rounded-lg text-[10px] font-medium",
+                                Icon === Star
+                                    ? "github-star-action bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-400"
+                                    : "hover:bg-sidebar-accent hover:text-foreground",
+                            )}
+                        >
+                            <Icon
+                                className={cn(
+                                    "size-3.5",
+                                    Icon === Star && "github-star-icon",
+                                )}
+                            />
+                            {title}
+                        </a>
+                    ))}
+                </div>
                 <div className="flex items-center gap-2.5 px-2 py-1.5">
                     {user?.image ? (
                         <img

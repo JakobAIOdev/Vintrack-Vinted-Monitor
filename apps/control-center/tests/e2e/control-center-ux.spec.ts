@@ -76,10 +76,17 @@ test("opens monitor sections from shortcuts and reveals invalid required fields"
     await expect(page.locator("#monitor-filters")).toHaveCount(1);
     await expect(page.locator("#monitor-filters")).toHaveAttribute("open", "");
     await expect(page.locator("#monitor-filters > summary")).toBeFocused();
+    const current = shortcuts.locator('[aria-current="location"]');
+    await expect(current).toContainText("Filters");
+    await expect(current).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await expect(current).toContainText("Basics");
     await shortcuts.getByRole("link", { name: "Preview", exact: true }).click();
     await expect(
         page.getByRole("button", { name: "Copy preview URL" }),
     ).toBeVisible();
+    await expect(current).toContainText("Preview");
+    await expect(current).toBeInViewport();
     await page.locator("#monitor-basics > summary").click();
     await expect(page.locator("#monitor-basics")).not.toHaveAttribute(
         "open",
@@ -90,6 +97,43 @@ test("opens monitor sections from shortcuts and reveals invalid required fields"
     await expect(
         page.getByLabel("Monitor Name", { exact: true }),
     ).toBeFocused();
+});
+
+test("tracks Proxy Source when the end of a monitor form is too short to scroll to the top", async ({
+    page,
+    isMobile,
+}) => {
+    if (!isMobile) await page.setViewportSize({ width: 1440, height: 1100 });
+    for (const path of ["/monitors/new", "/monitors/990701/edit"]) {
+        await page.goto(path);
+        const nav = page.getByRole("navigation", {
+            name: "Monitor setup sections",
+        });
+        const current = nav.locator('[aria-current="location"]');
+        await expect(page.locator("#monitor-proxy-source")).toHaveAttribute(
+            "open",
+            "",
+        );
+        await expect(current).toContainText("Basics");
+        await page.evaluate(() =>
+            window.scrollTo({
+                top: document.documentElement.scrollHeight,
+                behavior: "instant",
+            }),
+        );
+        await expect(current).toContainText("Proxy Source");
+        await expect(current).toBeInViewport();
+        await nav.getByRole("link", { name: "Preview" }).click();
+        await expect(current).toContainText("Preview");
+        await page.evaluate(() =>
+            window.scrollBy({ top: -140, behavior: "instant" }),
+        );
+        await expect(current).toContainText("Proxy Source");
+        await page.evaluate(() =>
+            window.scrollTo({ top: 0, behavior: "instant" }),
+        );
+        await expect(current).toContainText("Basics");
+    }
 });
 
 test("recovers proxy settings without losing a new monitor draft", async ({
@@ -336,7 +380,7 @@ test("keeps account navigation compact and browser status readable in both theme
     }
 });
 
-test("expands the search button, filters monitors and restores focus when closed", async ({
+test("filters monitors with the keyboard and restores focus on mobile", async ({
     page,
 }) => {
     await openMonitors(page);
@@ -345,10 +389,17 @@ test("expands the search button, filters monitors and restores focus when closed
         name: "Search monitors",
         exact: true,
     });
-    await expect(search).toBeHidden();
-    await expect(trigger).toHaveAttribute("aria-expanded", "false");
-    await trigger.focus();
-    await page.keyboard.press("Enter");
+    const compact = page.viewportSize()!.width < 768;
+    if (compact) {
+        await expect(search).toBeHidden();
+        await expect(trigger).toHaveAttribute("aria-expanded", "false");
+        await trigger.focus();
+        await page.keyboard.press("Enter");
+    } else {
+        await expect(trigger).toBeHidden();
+        await expect(search).toBeVisible();
+        await page.keyboard.press("/");
+    }
     await expect(search).toBeFocused();
     await search.fill("FR wool");
     await expect(page.getByTestId("monitor-card")).toHaveCount(1);
@@ -375,23 +426,35 @@ test("expands the search button, filters monitors and restores focus when closed
     );
     await search.fill("carhartt");
     await search.press("Escape");
-    await expect(search).toBeHidden();
-    await expect(trigger).toBeFocused();
-    await expect(page.getByTestId("monitor-card")).toHaveCount(4);
-    await trigger.click();
     await expect(search).toHaveValue("");
-    await page.getByRole("button", { name: "Close monitor search" }).click();
-    await expect(search).toBeHidden();
-    await expect(trigger).toBeFocused();
+    await expect(search).toBeFocused();
+    await expect(page.getByTestId("monitor-card")).toHaveCount(4);
+    await search.press("Escape");
+    if (compact) {
+        await expect(search).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await trigger.click();
+        await expect(search).toHaveValue("");
+        await page
+            .getByRole("button", { name: "Close monitor search" })
+            .click();
+        await expect(search).toBeHidden();
+        await expect(trigger).toBeFocused();
+    } else {
+        await expect(search).toBeVisible();
+        await expect(search).not.toBeFocused();
+    }
 });
 
 test("selects only visible monitors and makes hidden selections explicit", async ({
     page,
 }) => {
     await openMonitors(page);
-    await page
-        .getByRole("button", { name: "Search monitors", exact: true })
-        .click();
+    if (page.viewportSize()!.width < 768) {
+        await page
+            .getByRole("button", { name: "Search monitors", exact: true })
+            .click();
+    }
     await page
         .getByRole("searchbox", { name: "Search monitors" })
         .fill("workwear");
@@ -526,6 +589,51 @@ test("shows notification saving progress and recovers the previous preference", 
     }
 });
 
+test("copies the monitor ID and confirms deletion from the detail menu", async ({
+    page,
+}) => {
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", {
+            value: {
+                writeText: async (value: string) => {
+                    document.body.dataset.copiedId = value;
+                },
+            },
+        });
+    });
+    await page.goto("/monitors/990702");
+    await expect(
+        page
+            .getByRole("main")
+            .locator(".monitor-details")
+            .getByText("wool overshirt", { exact: true }),
+    ).toBeVisible();
+    await expect(
+        page.getByRole("link", { name: "Edit", exact: true }),
+    ).toHaveAttribute("href", "/monitors/990702/edit");
+    await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Delete/ })).toHaveCount(0);
+
+    const actions = page.getByRole("button", { name: "More monitor actions" });
+    await actions.click();
+    await page.getByRole("menuitem", { name: /Copy ID.*990702/ }).click();
+    await expect(page.locator("body")).toHaveAttribute(
+        "data-copied-id",
+        "990702",
+    );
+    await expect(actions).toBeFocused();
+
+    await actions.press("Enter");
+    await page.getByRole("menuitem", { name: "Delete monitor" }).click();
+    const dialog = page.getByRole("dialog", { name: "Delete monitor?" });
+    await expect(dialog).toContainText("Vintage outerwear");
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(actions).toBeFocused();
+    await expect(page).toHaveURL(/\/monitors\/990702$/);
+});
+
 test("returns dashboard edits to the dashboard and detail edits to the monitor", async ({
     page,
 }) => {
@@ -551,6 +659,13 @@ test("returns dashboard edits to the dashboard and detail edits to the monitor",
         .click();
     await expect(page).toHaveURL(/\/dashboard$/);
     await page.goto("/monitors/990701/edit");
+    const nav = page.getByRole("navigation", {
+        name: "Monitor setup sections",
+    });
+    await nav.getByRole("link", { name: "Notifications" }).click();
+    await expect(nav.locator('[aria-current="location"]')).toContainText(
+        "Notifications",
+    );
     await page
         .getByRole("link", { name: "Back to monitor", exact: true })
         .click();
@@ -784,16 +899,10 @@ test("restores the compact topbar, original palette and working light mode toggl
     );
     expect((await page.locator("header").boundingBox())?.height).toBe(48);
     expect((await theme.boundingBox())?.height).toBe(32);
-    await page
-        .getByRole("button", { name: "Search monitors", exact: true })
-        .click();
-    expect(
-        (
-            await page
-                .getByRole("searchbox", { name: "Search monitors" })
-                .boundingBox()
-        )?.height,
-    ).toBe(32);
+    const field = page.locator(".search-field").filter({
+        has: page.getByRole("searchbox", { name: "Search monitors" }),
+    });
+    await expect(field).toHaveCSS("height", "38px");
     const filters = page.getByRole("group", {
         name: "Filter monitors by status",
     });
@@ -804,4 +913,32 @@ test("restores the compact topbar, original palette and working light mode toggl
     await expect(page.locator("html")).not.toHaveClass(/dark/);
     await theme.click();
     await expect(page.locator("html")).toHaveClass(/dark/);
+});
+
+test("keeps dashboard settings stable across tabs and defers the seller list", async ({
+    page,
+}) => {
+    let requests = 0;
+    await page.route("**/api/seller-bans", (route) => {
+        requests++;
+        return route.fulfill({ json: [] });
+    });
+    await openMonitors(page);
+    const settings = page.getByRole("dialog", { name: "Dashboard settings" });
+    await expect(page.getByTestId("monitor-card").first()).toBeVisible();
+    expect(requests).toBe(0);
+    await page.getByRole("button", { name: "Dashboard settings" }).click();
+    await expect(settings).toBeVisible();
+    const size = () =>
+        settings.evaluate((element) => [
+            element.clientWidth,
+            element.clientHeight,
+        ]);
+    const initial = await size();
+    for (const name of ["Telegram", "Banned sellers", "Alerts"]) {
+        await settings.getByRole("tab", { name, exact: true }).click();
+        await expect(settings.getByRole("tabpanel", { name })).toBeVisible();
+        expect(await size()).toEqual(initial);
+    }
+    expect(requests).toBe(1);
 });

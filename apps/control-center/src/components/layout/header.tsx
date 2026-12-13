@@ -428,7 +428,7 @@ export function Header({ onMenuClick, menuOpen = false }: HeaderProps) {
               : "Connecting";
 
     return (
-        <header className="border-border/70 bg-background/72 sticky top-0 z-40 flex h-12 items-center justify-between border-b px-4 backdrop-blur-xl md:px-6">
+        <header className="border-border/70 bg-card/90 sticky top-0 z-40 flex h-12 items-center justify-between border-b px-4 backdrop-blur-xl md:px-6">
             <div className="flex min-w-0 items-center gap-3">
                 <button
                     type="button"
@@ -440,6 +440,13 @@ export function Header({ onMenuClick, menuOpen = false }: HeaderProps) {
                 >
                     <Menu className="h-5 w-5" />
                 </button>
+                <Link
+                    aria-label="Vintrack dashboard"
+                    href="/dashboard"
+                    className="truncate text-sm font-semibold tracking-tight sm:hidden"
+                >
+                    Vintrack
+                </Link>
                 <nav
                     aria-label="Breadcrumb"
                     className="hidden min-w-0 items-center gap-1 text-sm sm:flex"
@@ -465,7 +472,7 @@ export function Header({ onMenuClick, menuOpen = false }: HeaderProps) {
                             ) : (
                                 <span
                                     aria-current="page"
-                                    className="text-foreground truncate font-medium"
+                                    className="text-foreground truncate font-medium first-letter:uppercase"
                                 >
                                     {crumb.label}
                                 </span>
@@ -474,7 +481,7 @@ export function Header({ onMenuClick, menuOpen = false }: HeaderProps) {
                     ))}
                 </nav>
             </div>
-            <div className="flex shrink-0 items-center gap-3 md:gap-4">
+            <div className="flex shrink-0 items-center gap-2 md:gap-3">
                 <button
                     type="button"
                     onClick={() => void toggleSound()}
@@ -522,13 +529,13 @@ export function Header({ onMenuClick, menuOpen = false }: HeaderProps) {
                     )}
                 </button>
                 <NotificationBell />
-                <ThemeToggle compact className="hidden sm:inline-flex" />
+                <ThemeToggle compact />
                 <a
                     href="https://github.com/JakobAIOdev/Vintrack-Vinted-Monitor"
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label="Star on GitHub"
-                    className="github-star-action ui-action border-border/80 bg-card/70 text-muted-foreground hover:bg-accent hover:text-accent-foreground hidden items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors sm:flex"
+                    className="github-star-action ui-action hidden items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-800 transition-colors hover:bg-amber-500/20 sm:flex dark:text-amber-300"
                 >
                     <Github aria-hidden="true" className="h-3.5 w-3.5" />
                     <span className="hidden md:inline">Star on GitHub</span>

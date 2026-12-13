@@ -241,7 +241,7 @@ https://vintrack.example.com/api/telegram/webhook
 Users connect through a generated one-time command. They do not need access to
 the bot token or a numeric chat ID.
 
-Users can choose `Rich` or `Compact` item alerts in **Dashboard settings**.
+Users can choose `Rich` or `Compact` item alerts under **Dashboard settings** → **Alerts**.
 Message styles are account-wide but configured independently for Discord and
 Telegram; the default remains `Rich` for both channels.
 

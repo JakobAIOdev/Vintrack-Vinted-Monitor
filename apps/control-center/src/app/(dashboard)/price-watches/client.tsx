@@ -26,6 +26,7 @@ import {
     TrendingDown,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Popover } from "radix-ui";
 import {
     createPriceWatch,
     deletePriceWatch,
@@ -41,7 +42,7 @@ import {
 } from "@/lib/price-watch-config";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CompactSearch } from "@/components/compact-search";
+import { SearchField } from "@/components/search-field";
 import { Card, CardContent } from "@/components/ui/card";
 import {
     Dialog,
@@ -435,8 +436,8 @@ export function PriceWatchesClient({
         if (!handoffUrl) return;
 
         const cleanUrl = `${window.location.pathname}${window.location.search}`;
-        window.history.replaceState(window.history.state, "", cleanUrl);
         const timer = window.setTimeout(() => {
+            window.history.replaceState(window.history.state, "", cleanUrl);
             setItemUrl(handoffUrl);
             setAddOpen(true);
             toast.success(
@@ -627,8 +628,8 @@ export function PriceWatchesClient({
                 </div>
             </div>
 
-            <div className="border-border/70 bg-card flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border px-4 py-3 shadow-sm">
-                <div className="flex items-center gap-2">
+            <div className="surface bg-card flex flex-wrap items-center gap-x-8 gap-y-3 rounded-xl border p-4 [overflow-wrap:anywhere] [&_svg]:size-5">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <Eye className="text-primary h-4 w-4" />
                     <span className="text-sm font-medium">
                         {activeCount} active
@@ -645,7 +646,7 @@ export function PriceWatchesClient({
                     <Gauge className="h-4 w-4 text-amber-500" />
                     {attentionCount} need attention
                 </div>
-                <div className="text-muted-foreground ml-auto text-xs">
+                <div className="bg-muted text-muted-foreground rounded-md px-2 py-1 text-xs sm:ml-auto">
                     {activeLimitSource === "github_star"
                         ? "GitHub Star tier"
                         : activeLimitSource === "donation"
@@ -666,7 +667,7 @@ export function PriceWatchesClient({
                 </div>
                 {initialWatches.length > 0 && (
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                        <CompactSearch
+                        <SearchField
                             value={search}
                             onChange={setSearch}
                             placeholder="Search watches"
@@ -708,7 +709,7 @@ export function PriceWatchesClient({
             </div>
 
             {initialWatches.length === 0 ? (
-                <Card className="border-dashed">
+                <Card className="bg-card/80 border-dashed">
                     <CardContent className="flex flex-col items-center py-12 text-center">
                         <TrendingDown className="text-muted-foreground/45 mb-3 h-9 w-9" />
                         <p className="font-medium">No watched items yet</p>
@@ -728,7 +729,7 @@ export function PriceWatchesClient({
                     </CardContent>
                 </Card>
             ) : filteredWatches.length === 0 ? (
-                <Card className="border-dashed">
+                <Card className="bg-card/80 border-dashed">
                     <CardContent className="py-10 text-center text-sm">
                         <p className="font-medium">
                             No watches match these filters.
@@ -808,23 +809,25 @@ export function PriceWatchesClient({
                                                         </p>
                                                     )}
                                                 </div>
-                                                <div className="relative">
-                                                    <button
+                                                <Popover.Root
+                                                    open={openMenuId === watch.id}
+                                                    onOpenChange={(open) => setOpenMenuId(open ? watch.id : null)}
+                                                >
+                                                    <Popover.Trigger
                                                         type="button"
-                                                        className="text-muted-foreground hover:bg-muted rounded-md p-1.5"
-                                                        onClick={() =>
-                                                            setOpenMenuId(
-                                                                openMenuId === watch.id
-                                                                    ? null
-                                                                    : watch.id,
-                                                            )
-                                                        }
+                                                        className="ui-action text-muted-foreground hover:bg-muted grid size-9 place-items-center rounded-lg"
                                                         aria-label="Price Watch actions"
                                                     >
-                                                        <MoreHorizontal className="h-4 w-4" />
-                                                    </button>
-                                                    {openMenuId === watch.id && (
-                                                        <div className="border-border bg-popover absolute top-8 right-0 z-20 w-40 rounded-lg border p-1 shadow-xl">
+                                                        <MoreHorizontal className="size-4" />
+                                                    </Popover.Trigger>
+                                                    <Popover.Portal>
+                                                        <Popover.Content
+                                                            align="end"
+                                                            sideOffset={4}
+                                                            collisionPadding={12}
+                                                            aria-label="Manage watch"
+                                                            className="dashboard-popover bg-popover z-50 w-48 max-w-[calc(100vw-1.5rem)] rounded-xl border p-1 shadow-xl"
+                                                        >
                                                             {[
                                                                 {
                                                                     label: "Edit watch",
@@ -855,7 +858,7 @@ export function PriceWatchesClient({
                                                                     key={action.label}
                                                                     type="button"
                                                                     onClick={action.run}
-                                                                    className="hover:bg-muted flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs"
+                                                                    className="hover:bg-muted flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm"
                                                                 >
                                                                     <action.icon className="h-3.5 w-3.5" />
                                                                     {action.label}
@@ -867,13 +870,13 @@ export function PriceWatchesClient({
                                                                     setDeleting(watch);
                                                                     setOpenMenuId(null);
                                                                 }}
-                                                                className="hover:bg-destructive/10 text-destructive flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs"
+                                                                className="hover:bg-destructive/10 text-destructive flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm"
                                                             >
                                                                 <Trash2 className="h-3.5 w-3.5" /> Delete
                                                             </button>
-                                                        </div>
-                                                    )}
-                                                </div>
+                                                        </Popover.Content>
+                                                    </Popover.Portal>
+                                                </Popover.Root>
                                             </div>
                                             <div className="mt-2 flex flex-wrap items-end gap-x-2 gap-y-0.5">
                                                 <span className="text-lg font-semibold">

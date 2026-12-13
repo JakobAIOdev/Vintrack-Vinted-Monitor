@@ -13,28 +13,8 @@ import {
     Server,
     Timer,
 } from "lucide-react";
-import Link from "next/link";
-import type { ComponentProps, ReactNode } from "react";
-
-function ActionLink({
-    href,
-    children,
-    ...props
-}: { href: string; children: ReactNode } & Omit<ComponentProps<"a">, "href">) {
-    if (href.startsWith("http")) {
-        return (
-            <a href={href} target="_blank" rel="noreferrer" {...props}>
-                {children}
-            </a>
-        );
-    }
-
-    return (
-        <Link href={href} {...props}>
-            {children}
-        </Link>
-    );
-}
+import { ActionLink } from "./marketing-shell";
+import type { ReactNode } from "react";
 
 export function MarketingPageHero({
     kicker,
@@ -54,15 +34,13 @@ export function MarketingPageHero({
     visual: ReactNode;
 }) {
     return (
-        <section className="border-border relative isolate overflow-hidden border-b">
+        <section className="marketing-hero relative isolate overflow-hidden border-b">
             <div className="landing-grid pointer-events-none absolute inset-0 -z-20 opacity-45" />
             <div className="from-background via-background/92 absolute inset-x-0 bottom-0 -z-10 h-40 bg-linear-to-t to-transparent" />
-            <div className="mx-auto grid min-h-155 max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-24 lg:grid-cols-[0.92fr_1.08fr] lg:px-8">
+            <div className="mx-auto grid min-h-[580px] max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-24 lg:grid-cols-[0.92fr_1.08fr] lg:px-8">
                 <div className="max-w-xl">
-                    <p className="text-muted-foreground text-[11px] font-semibold">
-                        {kicker}
-                    </p>
-                    <h1 className="text-foreground mt-5 text-5xl leading-[0.98] font-semibold tracking-tight sm:text-6xl">
+                    <p className="eyebrow">{kicker}</p>
+                    <h1 className="text-foreground mt-5 text-4xl leading-[1.05] font-semibold tracking-[-0.045em] text-balance sm:text-6xl">
                         {title}
                     </h1>
                     <p className="text-muted-foreground mt-6 text-base leading-8 sm:text-lg">
@@ -103,9 +81,7 @@ export function MarketingSectionHeading({
 }) {
     return (
         <div className="max-w-2xl">
-            <p className="text-muted-foreground text-[11px] font-semibold">
-                {kicker}
-            </p>
+            <p className="eyebrow">{kicker}</p>
             <h2 className="mt-3 text-3xl leading-tight font-semibold sm:text-4xl">
                 {title}
             </h2>
@@ -131,14 +107,20 @@ export function FaqSection({
                 />
                 <div className="divide-border border-border divide-y border-y">
                     {items.map((item) => (
-                        <article key={item.question} className="py-6">
-                            <h3 className="text-base font-semibold">
+                        <details key={item.question} className="group py-5">
+                            <summary className="hover:text-foreground flex cursor-pointer list-none items-center justify-between gap-4 text-base font-semibold">
                                 {item.question}
-                            </h3>
+                                <span
+                                    aria-hidden="true"
+                                    className="text-muted-foreground text-xl transition-transform group-open:rotate-45"
+                                >
+                                    +
+                                </span>
+                            </summary>
                             <p className="text-muted-foreground mt-3 text-sm leading-7">
                                 {item.answer}
                             </p>
-                        </article>
+                        </details>
                     ))}
                 </div>
             </div>
@@ -192,7 +174,7 @@ function PreviewShell({
     children: ReactNode;
 }) {
     return (
-        <div className="border-border bg-card shadow-foreground/5 overflow-hidden rounded-xl border shadow-2xl">
+        <div className="border-border bg-card shadow-foreground/10 overflow-hidden rounded-2xl border shadow-2xl">
             <div className="border-border bg-muted/40 flex h-12 items-center justify-between border-b px-4">
                 <div className="flex items-center gap-2">
                     <span className="size-2 rounded-full bg-rose-400" />
@@ -218,18 +200,16 @@ export function AlertPreview() {
                         <div className="flex items-center gap-2">
                             <Radio className="size-4 text-emerald-600" />
                             <span className="text-xs font-semibold">
-                                Arc&apos;teryx shell
+                                Blue shell
                             </span>
                         </div>
                         <span className="text-[10px] text-emerald-600">
                             NEW
                         </span>
                     </div>
-                    <div className="bg-muted mt-5 aspect-4/3 rounded-md p-4">
-                        <div className="from-muted-foreground/15 to-muted-foreground/5 h-full rounded bg-linear-to-br" />
-                    </div>
+                    <div className="sample-photo mt-4 aspect-square rounded-lg bg-center" />
                     <p className="mt-4 text-sm font-semibold">
-                        Beta AR jacket · size M
+                        Technical shell · size M
                     </p>
                     <div className="text-muted-foreground mt-2 flex items-center justify-between text-xs">
                         <span>€145 total</span>

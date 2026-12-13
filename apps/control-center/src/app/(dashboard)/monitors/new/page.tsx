@@ -31,6 +31,7 @@ import {
 import { MonitorPresetPicker } from "@/components/monitors/preset-picker";
 import {
     FormSection,
+    MonitorSectionNav,
     RegionPoolStatus,
     getFreeProxyRegionHealth,
     type FreeProxyOption,
@@ -225,13 +226,14 @@ export default function NewMonitorPage() {
 
         const parsed = parseVintedSearchUrl(handoffUrl);
         const cleanUrl = `${window.location.pathname}${window.location.search}`;
-        window.history.replaceState(window.history.state, "", cleanUrl);
         if (!parsed.ok) {
+            window.history.replaceState(window.history.state, "", cleanUrl);
             toast.error(parsed.error);
             return;
         }
 
         const timer = window.setTimeout(() => {
+            window.history.replaceState(window.history.state, "", cleanUrl);
             handleVintedUrlImport(parsed.value);
             setName(
                 (current) =>
@@ -548,42 +550,7 @@ export default function NewMonitorPage() {
                 </div>
             </div>
 
-            <nav
-                aria-label="Monitor setup sections"
-                className="flex flex-wrap gap-1"
-            >
-                {[
-                    "Basics",
-                    "Filters",
-                    "Notifications",
-                    "Proxy Source",
-                    "Preview",
-                ].map((title) => {
-                    const id = `monitor-${title.toLowerCase().replaceAll(" ", "-")}`;
-                    return (
-                        <a
-                            key={id}
-                            href={`#${id}`}
-                            className="border-border/70 bg-card text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring inline-flex min-h-7 items-center rounded-md border px-2.5 py-1 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none"
-                            onClick={(event) => {
-                                event.preventDefault();
-                                const section = document.getElementById(id);
-                                if (section instanceof HTMLDetailsElement)
-                                    section.open = true;
-                                section?.scrollIntoView({
-                                    block: "start",
-                                    behavior: "instant",
-                                });
-                                section
-                                    ?.querySelector("summary")
-                                    ?.focus({ preventScroll: true });
-                            }}
-                        >
-                            {title}
-                        </a>
-                    );
-                })}
-            </nav>
+            <MonitorSectionNav />
 
             {settingsLoadFailed && (
                 <div
@@ -609,8 +576,8 @@ export default function NewMonitorPage() {
                 </div>
             )}
 
-            <Card className="border-input/60 py-0">
-                <CardContent className="p-3 sm:p-4">
+            <Card className="border-0 bg-transparent py-0 shadow-none">
+                <CardContent className="p-0">
                     <form
                         onSubmit={(event) => {
                             event.preventDefault();
