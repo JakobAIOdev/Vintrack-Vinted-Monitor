@@ -166,6 +166,8 @@ function bridge(accountId = 42, checkoutResponses = [], buildResponse = {}, paym
           ? { user: { id: accountId } }
           : url.endsWith("/payment")
             ? (typeof paymentResponse === "function" ? paymentResponse() : paymentResponse)
+          : url.endsWith("/messaging/main/inquiries")
+            ? (options.inquiryResponse ?? (options.legacyConversation || options.conversationResponse !== undefined ? null : { conversation_id: "synthetic-conversation", inquiry_id: "synthetic-inquiry", transaction_id: "77" }))
           : url.endsWith("/conversations")
             ? (options.conversationResponse ?? { conversation: { transaction: { id: 77 } } })
             : url.endsWith("/build")
@@ -175,6 +177,9 @@ function bridge(accountId = 42, checkoutResponses = [], buildResponse = {}, paym
                   ...buildResponse,
                 }
               : checkoutResponses.shift() || {};
+      if (options.inquiryStatus && url.endsWith("/messaging/main/inquiries")) return new Response("{}", { status: options.inquiryStatus });
+      // A region without the messaging route answers 404.
+      if (data === null) return new Response("{}", { status: 404 });
       return new Response(JSON.stringify(data), { status: 200 });
     },
   });
@@ -267,8 +272,10 @@ test("conversation request uses numeric IDs and only an explicit transaction ID 
   for (const conversationResponse of [{ conversation: { id: 999, transaction: { id: 77 } } }, { transaction: { id: "77" }, conversation: { id: 999 } }]) {
     const h = bridge(42, [], {}, {}, "complete", { conversationResponse });
     assert.equal((await h.run(target)).ok, true);
-    assert.deepEqual(JSON.parse(h.requests[1].init.body), { initiator: "buy", item_id: 123, opposite_user_id: 456 });
-    assert.deepEqual(JSON.parse(h.requests[2].init.body), { purchase_items: [{ id: 77, type: "transaction" }] });
+    // The messaging route answered 404 here, so the earlier endpoint is used.
+    assert.ok(h.requests[1].url.endsWith("/messaging/main/inquiries"));
+    assert.deepEqual(JSON.parse(h.requests[2].init.body), { initiator: "buy", item_id: 123, opposite_user_id: 456 });
+    assert.deepEqual(JSON.parse(h.requests[3].init.body), { purchase_items: [{ id: 77, type: "transaction" }] });
   }
 });
 
@@ -282,7 +289,7 @@ test("malformed conversation transaction IDs stop before build without guessing 
     const h = bridge(42, [], {}, {}, "complete", { conversationResponse });
     const result = await h.run(target);
     assert.equal(result.code, "missing_transaction_id", JSON.stringify(conversationResponse));
-    assert.equal(h.requests.length, 2);
+    assert.equal(h.requests.length, 3);
     assert.ok(h.requests.every(request => !request.url.includes("/checkout") && !request.url.includes("/payment")));
   }
 });
@@ -558,7 +565,7 @@ test("UK saved-card checkout requires an exact GBP quote within its GBP limit", 
     const result = await h.run({ ...target, domain: ukDomain, preferences: { ...preferences, autoCheckout: { ...preferences.autoCheckout, currency } } });
     assert.equal(result.status, expected, name);
     assert.equal(h.requests.filter(r => r.url.endsWith("/payment")).length, expected === "card_payment_confirmed" ? 1 : 0, name);
-    assert.ok(h.requests.every(r => new URL(r.url).hostname === ukDomain));
+    assert.ok(h.requests.every(r => [ukDomain, "api.vinted.co.uk"].includes(new URL(r.url).hostname)));
     if (name === "old EUR opt-in") assert.match(result.autoCheckoutReason, /EUR spending limit/);
   }
 });
@@ -700,7 +707,11 @@ function background(options = {}) {
       onActivated: event,
       onUpdated: event,
       async query() { return options.tabs || []; },
-      async create(changes) { mutations.push({ created: true, changes }); return { id: 10, status: "loading" }; },
+      async create(changes) {
+        if (options.createError) throw new Error("synthetic private tab error");
+        mutations.push({ created: true, changes });
+        return { id: 10, status: "loading" };
+      },
       async get() { throw new Error("waiting for full page load is unnecessary"); },
       async update(id, changes) {
         if (options.updateError) throw new Error("synthetic private navigation error");
@@ -855,7 +866,11 @@ test("a content receiver without a page bridge cannot consume auto-checkout read
 });
 
 test("navigation failures identify the failed stage and retain the completed checkpoint", async () => {
-  const h = background({ updateError: true });
+  const reopened = background({ updateError: true });
+  const opened = await reopened.run();
+  assert.equal(opened.ok, true);
+  assert.equal(JSON.stringify(reopened.mutations.at(-1)), JSON.stringify({ created: true, changes: { url: checkoutUrl, active: true } }));
+  const h = background({ updateError: true, createError: true });
   const result = await h.run();
   assert.equal(result.code, "checkout_navigation_failed");
   assert.equal(h.storage.vintrackCheckoutAttempts[0].checkoutUrl, checkoutUrl);
@@ -1084,4 +1099,102 @@ test("checkout context returns only an authenticated account and CSRF without an
  assert.equal(h.requests.length,1);
  assert.equal(h.requests[0].init.method,"GET");
  assert.equal(response.payload.cookies,undefined);
+});
+
+test("a prepared checkout reports no review reasons and a review names every failed check", async () => {
+  const ready = bridge(42, [selectedCheckout(true, true)]);
+  const prepared = await ready.run({ ...target, preferences: { shipping: "home", payment: "paypal" } });
+  assert.equal(prepared.status, "checkout_prepared");
+  assert.equal(prepared.reviewReasons, undefined);
+
+  const cases = [
+    [{ shipping: "home", payment: "wallet" }, selectedCheckout(true, true), ["wallet_review"]],
+    [{ shipping: "home", payment: "paypal" }, selectedCheckout(false), ["payment_not_selected", "payment_not_offered"]],
+    [{ shipping: "home", payment: "paypal" }, (() => { const q = selectedCheckout(true, true); q.checkout.components.shipping_pickup_options.selected_pickup_option = 2; return q; })(), ["delivery_not_confirmed"]],
+    [{ shipping: "home", payment: "paypal" }, (() => { const q = selectedCheckout(true, true); delete q.checkout.components.shipping_address.address; q.checkout.components.pay_button_v2.payments_available = false; return q; })(), ["address_missing", "payments_unavailable"]],
+    [{ shipping: "home", payment: "paypal" }, (() => { const q = selectedCheckout(true, true); q.checkout.components.shipping_contact = { is_receiver_phone_number_required: true, phone_number: "" }; return q; })(), ["phone_required"]],
+    [{ shipping: "pickup", payment: "paypal" }, selectedCheckout(true, true), ["pickup_point_not_confirmed"]],
+    [{ shipping: "pickup", payment: "paypal" }, (() => { const q = savedPickupQuote(); q.checkout.components.shipping_address.address.is_complete = false; return q; })(), ["address_incomplete"]],
+  ];
+  for (const [preferences, quote, expected] of cases) {
+    const h = bridge(42, [quote, structuredClone(quote)], preferences.shipping === "pickup" && expected[0] === "address_incomplete" ? savedPickupQuote() : {});
+    const result = await h.run({ ...target, preferences });
+    assert.equal(result.status, "checkout_review_required");
+    assert.deepEqual([...result.reviewReasons], expected);
+    assert.ok(h.requests.every(({ url }) => !url.includes("/payment")));
+  }
+});
+
+test("automatic payment that stops for review names the quote check that failed", async () => {
+  const cases = [
+    [data => { data.checkout.components.pay_button_v2.total.price.amount = "30.01"; }, "over_spending_limit"],
+    [data => { data.checkout.components.pay_button_v2.total.price.currency_code = "USD"; }, "currency_mismatch"],
+    [data => { delete data.checkout.components.order_summary_v2.deductions; }, "total_not_verified"],
+    [data => { delete data.checksum; }, "checksum_missing"],
+    [data => { data.checkout.components.payment_method.selected_payment_method.pay_in_method.payment_method = "card"; }, "payment_not_applied"],
+  ];
+  for (const [change, expected] of cases) {
+    const data = autoQuote(); change(data);
+    const h = bridge(42, [data], selectedCheckout(), {});
+    const result = await h.run(autoTarget);
+    assert.equal(result.status, "checkout_review_required");
+    assert.ok(result.reviewReasons.includes(expected), `${expected} in ${result.reviewReasons}`);
+    assert.ok(h.requests.every(r => !r.url.includes("/payment")));
+  }
+});
+
+test("background forwards only fixed review codes from the page", async () => {
+  const h = background({ run: () => ({ ok: true, status: "checkout_review_required", checkoutUrl, transactionId: 77, purchaseId: "synthetic",
+    reviewReasons: ["pickup_point_not_confirmed", "https://evil.test/?token=1", 7, "Bad Reason", "payment_not_offered"] }) });
+  const result = await h.run();
+  assert.deepEqual([...result.reviewReasons], ["pickup_point_not_confirmed", "payment_not_offered"]);
+  const clean = background();
+  assert.equal((await clean.run()).reviewReasons, undefined);
+});
+
+test("a refused Vinted request names its step, status and error enum without response text", async () => {
+  const h = background({ run: () => ({ ok: false, code: "vinted_request_failed", step: "checkout build", statusCode: 403, messageCode: "outdated_terms_and_conditions", error: "synthetic private text", raw: "synthetic private body" }) });
+  const result = await h.run();
+  assert.equal(result.ok, false);
+  assert.equal(result.failedStep, "build");
+  assert.equal(result.upstreamStatus, 403);
+  assert.equal(result.messageCode, "outdated_terms_and_conditions");
+  assert.match(result.error, /refused the build request \(HTTP 403, outdated_terms_and_conditions\)/);
+  assert.ok(!JSON.stringify(result).includes("synthetic private"));
+  const unknown = background({ run: () => ({ ok: false, code: "vinted_request_failed", step: "https://evil.test", statusCode: "403", messageCode: "Bad Code!" }) });
+  const plain = await unknown.run({ ...target, itemId: 124 });
+  assert.equal(plain.failedStep, undefined);
+  assert.equal(plain.upstreamStatus, undefined);
+  assert.equal(plain.messageCode, undefined);
+  assert.equal(plain.error, "Vinted could not prepare checkout. Continue in the Vinted tab.");
+});
+
+test("the purchase transaction comes from the regional messaging inquiry with only CORS-safe headers", async () => {
+  const h = bridge(42, [selectedCheckout(true, true)], {}, {}, "complete", { csrfToken: "synthetic-csrf" });
+  const result = await h.run({ ...target, preferences: { shipping: "home", payment: "paypal" } });
+  assert.equal(result.status, "checkout_prepared");
+  assert.equal(result.transactionId, 77);
+  assert.deepEqual(h.requests.map(({ init }) => init.method), ["GET", "POST", "POST", "PUT"]);
+  const inquiry = h.requests[1];
+  assert.equal(inquiry.url, "https://api.vinted.de/messaging/main/inquiries");
+  assert.deepEqual(JSON.parse(inquiry.init.body), { item_ids: ["123"], receiver_id: "456" });
+  assert.equal(inquiry.init.credentials, "include");
+  assert.deepEqual([...inquiry.init.headers.keys()].sort(), ["accept", "content-type", "locale", "x-csrf-token"]);
+  assert.ok(h.requests.every(({ url }) => !url.endsWith("/api/v2/conversations")));
+  assert.deepEqual(JSON.parse(h.requests[2].init.body), { purchase_items: [{ id: 77, type: "transaction" }] });
+});
+
+test("a refused or malformed inquiry stops before build and never falls back to another endpoint", async () => {
+  for (const inquiryResponse of [{ transaction_id: "077" }, { transaction_id: "1e2" }, { transaction_id: null, conversation_id: "77" }, { inquiry_id: "77" }]) {
+    const h = bridge(42, [], {}, {}, "complete", { inquiryResponse });
+    const result = await h.run(target);
+    assert.equal(result.code, "missing_transaction_id", JSON.stringify(inquiryResponse));
+    assert.equal(h.requests.length, 2);
+  }
+  const refused = bridge(42, [], {}, {}, "complete", { inquiryStatus: 403 });
+  const result = await refused.run(target);
+  assert.equal(result.ok, false);
+  assert.equal(result.step, "buy inquiry");
+  assert.equal(result.statusCode, 403);
+  assert.equal(refused.requests.length, 2);
 });

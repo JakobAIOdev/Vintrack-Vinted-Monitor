@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import * as consent from "../../src/lib/checkout-consent.ts";
+import * as checkout from "../../src/lib/checkout.ts";
 
 function harness({
     anonymous = false,
@@ -152,6 +153,7 @@ test("legacy buy, warmup and saved-link endpoints enforce persisted consent befo
             let forwards = 0;
             const modules: Record<string, unknown> = {
                 "server-only": {},
+                "@/lib/checkout": checkout,
                 "@/lib/checkout-notifications.server": {
                     queueCheckoutNotification: async () => {},
                 },

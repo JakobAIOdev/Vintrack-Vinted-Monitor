@@ -5,6 +5,9 @@ import {
     isCheckoutUrl,
     isPayPalPaymentUrl,
     checkoutPreferencesKey,
+    checkoutReviewDetails,
+    checkoutReviewMessage,
+    parseCheckoutReviewReasons,
     type CheckoutTarget,
 } from "@/lib/checkout";
 import {
@@ -151,7 +154,9 @@ export async function openBrowserCheckout(target: CheckoutTarget) {
             throw new Error(
                 "The payment destination could not be verified. Check Vinted before trying again.",
             );
-        // Numeric timings only: no item/account IDs, URLs, tokens or responses.
+        const reviewReasons = parseCheckoutReviewReasons(result.reviewReasons);
+        // Numeric timings and fixed codes only: no item/account IDs, URLs,
+        // tokens or responses.
         const timingKeys = [
             "tabReadyMs",
             "contextMs",
@@ -183,6 +188,7 @@ export async function openBrowserCheckout(target: CheckoutTarget) {
                 readinessMs: Math.round(readinessMs),
                 authorizationMs: Math.round(authorizationMs),
                 handoffMs: Math.round(performance.now() - startedAt),
+                ...(reviewReasons.length ? { reviewReasons } : {}),
             }),
         );
         // History is best-effort; a slow history endpoint must not keep the
@@ -199,9 +205,21 @@ export async function openBrowserCheckout(target: CheckoutTarget) {
                 purchase_id: result.purchaseId || "",
                 checkout_url: result.checkoutUrl,
                 status: result.status || "checkout_review_required",
+                ...(reviewReasons.length
+                    ? { review_reasons: reviewReasons }
+                    : {}),
             }),
         }).catch(() => {});
-        return result.autoCheckoutReason;
+        // Say which check failed. Automatic payment keeps its own
+        // explanation in front, because it states that nothing was paid.
+        if (result.status !== "checkout_review_required")
+            return result.autoCheckoutReason;
+        const details = checkoutReviewDetails(reviewReasons);
+        return result.autoCheckoutReason
+            ? details
+                ? `${result.autoCheckoutReason} Reason: ${details}.`
+                : result.autoCheckoutReason
+            : checkoutReviewMessage(reviewReasons);
     }
     throw new Error(
         "The connected extension could not start checkout. Check Account and try again.",
