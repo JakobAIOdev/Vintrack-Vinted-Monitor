@@ -15,11 +15,15 @@ import (
 )
 
 type RedisCache struct {
+	// client is swapped by reconnect. Read it through conn(); only the
+	// constructor and reconnect access the field directly.
 	client           *redis.Client
 	ctx              context.Context
 	opts             *redis.Options
-	mu               sync.Mutex
-	readonly         bool
+	mu               sync.RWMutex
+	readonly         atomic.Bool
+	lastReconnect    time.Time
+	reconnects       atomic.Uint64
 	scanMu           sync.Mutex
 	scanCursor       uint64
 	scanCounts       map[string]uint64
@@ -72,33 +76,57 @@ func isReadOnlyErr(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "READONLY")
 }
 
+// conn returns the current client. A concurrent reconnect may replace it; the
+// previous client stays usable for in-flight commands until its delayed close.
+func (r *RedisCache) conn() *redis.Client {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.client
+}
+
+// reconnectMinInterval coalesces concurrent READONLY reactions into one client
+// swap instead of one new connection pool per failing caller.
+const reconnectMinInterval = time.Second
+
+// retiredClientCloseDelay lets commands already running on a replaced client
+// finish before its pool is closed.
+const retiredClientCloseDelay = 5 * time.Second
+
 func (r *RedisCache) reconnect() {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	if !r.lastReconnect.IsZero() && time.Since(r.lastReconnect) < reconnectMinInterval {
+		r.mu.Unlock()
+		return
+	}
+	old := r.client
+	r.reconnects.Add(1)
+	next := redis.NewClient(r.opts)
+	r.client = next
+	r.lastReconnect = time.Now()
+	r.mu.Unlock()
 
-	_ = r.client.Close()
-	r.client = redis.NewClient(r.opts)
-
-	if err := r.client.Ping(r.ctx).Err(); err != nil {
+	if old != nil {
+		time.AfterFunc(retiredClientCloseDelay, func() { _ = old.Close() })
+	}
+	if err := next.Ping(r.ctx).Err(); err != nil {
 		log.Printf("redis reconnect ping failed: %v", err)
 	} else {
 		log.Printf("redis reconnected successfully")
-		r.readonly = false
+		r.readonly.Store(false)
 	}
 }
 
 func (r *RedisCache) writeWithRetry(op func() error) error {
 	err := op()
 	if isReadOnlyErr(err) {
-		if !r.readonly {
+		if r.readonly.CompareAndSwap(false, true) {
 			log.Printf("redis READONLY detected, attempting reconnect...")
-			r.readonly = true
 		}
 		r.reconnect()
 		return op()
 	}
-	if err == nil && r.readonly {
-		r.readonly = false
+	if err == nil {
+		r.readonly.CompareAndSwap(true, false)
 	}
 	return err
 }
@@ -132,7 +160,7 @@ func (r *RedisCache) BatchIsNew(monitorID int, itemIDs []int64) (map[int64]bool,
 		return make(map[int64]bool), nil
 	}
 
-	pipe := r.client.Pipeline()
+	pipe := r.conn().Pipeline()
 	legacy := make(map[int64]*redis.IntCmd, len(itemIDs))
 	members := make([]interface{}, 0, len(itemIDs))
 
@@ -172,7 +200,7 @@ func (r *RedisCache) BatchIsNew(monitorID int, itemIDs []int64) (map[int64]bool,
 func (r *RedisCache) MarkAsSeen(monitorID int, itemID int64) error {
 	return r.writeWithRetry(func() error {
 		now := time.Now()
-		pipe := r.client.TxPipeline()
+		pipe := r.conn().TxPipeline()
 		key := seenBucketKey(monitorID, now)
 		pipe.SAdd(r.ctx, key, itemID)
 		pipe.ExpireAt(r.ctx, key, seenBucketExpiresAt(now))
@@ -192,7 +220,7 @@ func (r *RedisCache) BatchMarkAsSeen(monitorID int, itemIDs []int64) error {
 		for _, id := range itemIDs {
 			members = append(members, id)
 		}
-		pipe := r.client.TxPipeline()
+		pipe := r.conn().TxPipeline()
 		pipe.SAdd(r.ctx, key, members...)
 		pipe.ExpireAt(r.ctx, key, seenBucketExpiresAt(now))
 		_, err := pipe.Exec(r.ctx)
@@ -217,7 +245,7 @@ func (r *RedisCache) ClaimMonitorItem(monitorID int, itemID int64, source string
 	err := r.writeWithRetry(func() error {
 		value, err := claimMonitorItemScript.Run(
 			r.ctx,
-			r.client,
+			r.conn(),
 			keys,
 			strconv.FormatInt(itemID, 10),
 			source,
@@ -268,11 +296,11 @@ func redisKeyPrefix(key string) string {
 // an exact snapshot whenever a full cursor pass completes; INFO/DBSIZE values
 // are current on every call.
 func (r *RedisCache) RuntimeMetrics(ctx context.Context) map[string]any {
-	info, _ := r.client.Info(ctx, "memory", "stats").Result()
-	dbSize, _ := r.client.DBSize(ctx).Result()
+	info, _ := r.conn().Info(ctx, "memory", "stats").Result()
+	dbSize, _ := r.conn().DBSize(ctx).Result()
 	r.scanMu.Lock()
 	for page := 0; page < 20; page++ {
-		keys, cursor, err := r.client.Scan(ctx, r.scanCursor, "*", 1000).Result()
+		keys, cursor, err := r.conn().Scan(ctx, r.scanCursor, "*", 1000).Result()
 		if err != nil {
 			break
 		}
@@ -324,7 +352,7 @@ func (r *RedisCache) GetUserRegion(userID int64) (string, bool) {
 }
 
 func (r *RedisCache) GetUserRegionContext(ctx context.Context, userID int64) (string, bool) {
-	val, err := r.client.Get(ctx, fmt.Sprintf("user:region:%d", userID)).Result()
+	val, err := r.conn().Get(ctx, fmt.Sprintf("user:region:%d", userID)).Result()
 	if err != nil {
 		return "", false
 	}
@@ -346,7 +374,7 @@ func (r *RedisCache) GetSellerInfo(ctx context.Context, domain string, userID in
 	if userID <= 0 {
 		return SellerInfo{}, false
 	}
-	payload, err := r.client.Get(ctx, sellerInfoKey(domain, userID)).Bytes()
+	payload, err := r.conn().Get(ctx, sellerInfoKey(domain, userID)).Bytes()
 	if err != nil {
 		return SellerInfo{}, false
 	}
@@ -369,7 +397,7 @@ func (r *RedisCache) SetSellerInfo(ctx context.Context, domain string, userID in
 		return err
 	}
 	return r.writeWithRetry(func() error {
-		return r.client.Set(ctx, sellerInfoKey(domain, userID), payload, ttl).Err()
+		return r.conn().Set(ctx, sellerInfoKey(domain, userID), payload, ttl).Err()
 	})
 }
 
@@ -389,20 +417,20 @@ func (r *RedisCache) PublishNewItem(userID string, item interface{}) error {
 	}
 	channel := fmt.Sprintf("vinted:new_items:%s", userID)
 	return r.writeWithRetry(func() error {
-		return r.client.Publish(r.ctx, channel, payload).Err()
+		return r.conn().Publish(r.ctx, channel, payload).Err()
 	})
 }
 
 func (r *RedisCache) SetMonitorHealth(monitorID int, data []byte) error {
 	key := fmt.Sprintf("monitor:health:%d", monitorID)
 	return r.writeWithRetry(func() error {
-		return r.client.Set(r.ctx, key, data, 10*time.Minute).Err()
+		return r.conn().Set(r.ctx, key, data, 10*time.Minute).Err()
 	})
 }
 
 func (r *RedisCache) GetMonitorHealth(monitorID int) ([]byte, error) {
 	key := fmt.Sprintf("monitor:health:%d", monitorID)
-	return r.client.Get(r.ctx, key).Bytes()
+	return r.conn().Get(r.ctx, key).Bytes()
 }
 
 func (r *RedisCache) GetMonitorHealthBatch(monitorIDs []int) (map[int][]byte, error) {
@@ -410,7 +438,7 @@ func (r *RedisCache) GetMonitorHealthBatch(monitorIDs []int) (map[int][]byte, er
 		return make(map[int][]byte), nil
 	}
 
-	pipe := r.client.Pipeline()
+	pipe := r.conn().Pipeline()
 	cmds := make(map[int]*redis.StringCmd, len(monitorIDs))
 
 	for _, id := range monitorIDs {
@@ -433,10 +461,10 @@ func (r *RedisCache) GetMonitorHealthBatch(monitorIDs []int) (map[int][]byte, er
 func (r *RedisCache) DeleteMonitorHealth(monitorID int) error {
 	key := fmt.Sprintf("monitor:health:%d", monitorID)
 	return r.writeWithRetry(func() error {
-		return r.client.Del(r.ctx, key).Err()
+		return r.conn().Del(r.ctx, key).Err()
 	})
 }
 
 func (r *RedisCache) Close() error {
-	return r.client.Close()
+	return r.conn().Close()
 }

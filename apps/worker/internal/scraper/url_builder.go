@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"vintrack-worker/internal/model"
 )
@@ -167,9 +168,18 @@ func appendVintedExtraParams(params url.Values, raw *string) {
 		return
 	}
 
+	// Iterate keys in sorted order so the accepted set and resulting URL (and
+	// therefore the catalog baseline key) are stable across restarts.
+	rawKeys := make([]string, 0, len(extraParams))
+	for rawKey := range extraParams {
+		rawKeys = append(rawKeys, rawKey)
+	}
+	sort.Strings(rawKeys)
+
 	accepted := 0
-	for key, values := range extraParams {
-		key = strings.ToLower(strings.TrimSpace(key))
+	for _, rawKey := range rawKeys {
+		values := extraParams[rawKey]
+		key := strings.ToLower(strings.TrimSpace(rawKey))
 		if !isSafeVintedExtraParamKey(key) {
 			continue
 		}

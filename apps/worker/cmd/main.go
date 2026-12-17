@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -182,15 +183,18 @@ func runMonitorWorker(ctx context.Context, cancel context.CancelFunc, sigChan <-
 		case <-sigChan:
 			log.Println("Shutdown signal received, stopping all monitors...")
 			cancel()
-			mgr.StopAll()
-			time.Sleep(time.Second)
+			// Wait for tasks to stop claiming items before the engine drains
+			// and persists its queued jobs (deferred engine.Close in main).
+			if !mgr.StopAllAndWait(4 * time.Second) {
+				log.Println("Some monitor tasks did not stop within 4s; continuing shutdown")
+			}
 			return
 		case <-ticker.C:
 			refreshServerProxies(store, proxyManager)
 			mgr.Sync(ctx)
 			publishMonitorWorkerRuntime(ctx, store, mgr)
 		case <-freeProxyRefreshTicker.C:
-			refreshFreeProxies(store, freeProxyPools)
+			refreshFreeProxiesContext(ctx, store, freeProxyPools)
 		case <-inactiveMemberTicker.C:
 			evaluateInactiveMembers(ctx, store)
 			mgr.Sync(ctx)
@@ -443,11 +447,19 @@ func refreshFreeProxies(store *database.Store, freeProxyPools *proxy.RegionPools
 }
 
 func refreshFreeProxiesContext(parent context.Context, store *database.Store, freeProxyPools *proxy.RegionPools) {
+	// A cancelled parent means shutdown, not missing data: never let it
+	// drain the pools through the stale-snapshot path.
+	if parent.Err() != nil {
+		return
+	}
 	refreshCtx, cancelRefresh := context.WithTimeout(parent, freeProxyRefreshTimeout)
 	defer cancelRefresh()
 	tracker := freeProxyRefreshState
 
 	keepOnGlobalFailure := func(what string, err error) {
+		if parent.Err() != nil {
+			return
+		}
 		if tracker.globalFresh(freeProxyRefreshNow()) {
 			log.Printf("free proxy %s refresh failed; keeping last validated pools: %v", what, err)
 			return
@@ -2265,7 +2277,45 @@ func fetchFreeProxyList(ctx context.Context, importURL string) ([]byte, error) {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("status %d", resp.StatusCode)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, freeProxyFeedMaxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	body, truncated := trimTruncatedFeed(body, freeProxyFeedMaxBytes)
+	if truncated {
+		if len(body) == 0 {
+			return nil, fmt.Errorf("feed exceeds %d bytes without a complete line", freeProxyFeedMaxBytes)
+		}
+		log.Printf("free proxy feed from %s exceeded %d bytes; dropped the partial tail", freeProxyFeedHost(importURL), freeProxyFeedMaxBytes)
+	}
+	return body, nil
+}
+
+// freeProxyFeedMaxBytes bounds one downloaded public proxy feed.
+const freeProxyFeedMaxBytes = 2 * 1024 * 1024
+
+// trimTruncatedFeed cuts a feed that exceeded limit back to its last complete
+// line, so the byte cut never produces a syntactically valid but wrong
+// host:port. It reports whether the body was over the limit; an over-limit
+// body without any newline yields an empty result.
+func trimTruncatedFeed(body []byte, limit int) ([]byte, bool) {
+	if limit < 0 || len(body) <= limit {
+		return body, false
+	}
+	body = body[:limit]
+	lastNewline := bytes.LastIndexByte(body, '\n')
+	if lastNewline < 0 {
+		return body[:0], true
+	}
+	return body[:lastNewline+1], true
+}
+
+func freeProxyFeedHost(importURL string) string {
+	parsed, err := url.Parse(importURL)
+	if err != nil || parsed.Host == "" {
+		return "feed"
+	}
+	return parsed.Hostname()
 }
 
 func normalizeFreeProxyLine(line string, defaultScheme string) (string, string, string, int, bool) {
@@ -2289,6 +2339,11 @@ func normalizeFreeProxyLine(line string, defaultScheme string) (string, string, 
 	}
 	scheme := parsed.Scheme
 	if scheme != "http" && scheme != "https" && scheme != "socks4" && scheme != "socks5" {
+		return "", "", "", 0, false
+	}
+	// Public feeds are untrusted: never import loopback, private, link-local
+	// or internal hosts (cloud metadata, Compose services).
+	if !proxy.IsPublicProxyHost(parsed.Hostname()) {
 		return "", "", "", 0, false
 	}
 	return canonicalFreeProxyURL(parsed.String()), scheme, parsed.Hostname(), port, true

@@ -69,6 +69,17 @@ func failurePolicy(status int, err error, failures int) proxyFailurePolicy {
 		return proxyFailurePolicy{code: proxyErrorVintedServer, cooldown: vintedServerCooldown}
 	}
 
+	if errors.Is(err, errCatalogRegionMismatch) {
+		// The exit answered from another Vinted region. Asking it again cannot
+		// help, so quarantine and replace it. The session is not reset because
+		// the client is replaced, and a rewarm would only add a request
+		// through the mismatched exit.
+		return proxyFailurePolicy{
+			code: proxyErrorInvalidResponse, cooldown: vintedSessionRejectedQuarantine,
+			quarantine: vintedSessionRejectedQuarantine, replaceClient: true,
+		}
+	}
+
 	if err != nil {
 		code := proxyErrorNetwork
 		if errors.Is(err, context.DeadlineExceeded) {

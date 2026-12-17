@@ -78,6 +78,7 @@ type Engine struct {
 	enrichmentMetrics      *sellerEnrichmentMetrics
 	catalogLatency         *catalogLatencyMetrics
 	jobsWG                 sync.WaitGroup
+	closeOnce              sync.Once
 }
 
 type notificationPolicy struct {
@@ -251,6 +252,9 @@ func (e *Engine) GetOrCreateEnricher(pm *proxy.Manager, domain string, proxyKey 
 	sellerPoolSize := configuredSellerPoolSize(proxyLabel)
 	s = NewSellerEnricher(pm, e.db, domain, sellerPoolSize, trafficRecorder)
 	if strings.HasPrefix(proxyLabel, "free") {
+		// Fail closed: a free enricher created while the regional manager is
+		// empty must not keep a direct client.
+		s.pool.RequireProxy()
 		s.pool.sharedAdmission = &e.freeProxyAdmission
 	}
 	configureSellerClientPool(s.pool, proxyLabel)
@@ -329,6 +333,9 @@ func (e *Engine) GetOrCreatePoolSizedWithTimeout(pm *proxy.Manager, domain strin
 	log.Printf("Creating new client pool for %s (source: %s)", domain, proxyLabel)
 	pool = NewClientPoolWithTimeout(pm, domain, poolSize, trafficRecorder, requestTimeout)
 	if strings.HasPrefix(proxyLabel, "free") {
+		// Fail closed: a free pool created while the regional manager is
+		// empty must not keep a direct client.
+		pool.RequireProxy()
 		pool.sharedAdmission = &e.freeProxyAdmission
 		pool.SetMaxInFlightPerClient(freeProxyMaxInFlightPerClient)
 		pool.SetQuarantineFailureThreshold(3)
@@ -406,6 +413,33 @@ func (e *Engine) proxyContext(m model.Monitor) (*proxy.Manager, string, string, 
 func shortProxyHash(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return fmt.Sprintf("%x", sum[:6])
+}
+
+// noProxyHealthRefreshInterval keeps the "no valid proxies" health entry
+// alive (its Redis key expires after 10 minutes) while a task waits.
+const noProxyHealthRefreshInterval = 5 * time.Minute
+
+// waitWhileProxyUnavailable blocks until ctx is cancelled, calling refresh on
+// every interval. It makes no request and records no run or event.
+func waitWhileProxyUnavailable(ctx context.Context, interval time.Duration, refresh func()) {
+	if ctx.Err() != nil {
+		return
+	}
+	if interval <= 0 {
+		interval = noProxyHealthRefreshInterval
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if refresh != nil {
+				refresh()
+			}
+		}
+	}
 }
 
 func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
@@ -486,6 +520,25 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 			log.Printf("[%d] free proxy pool recovered with %d proxies", m.ID, pm.Count())
 		} else {
 			e.enqueueStatusNotification(m, "monitor_auto_stopped", "Monitor auto-stopped", "No valid proxies are available for this monitor.", "no-proxies")
+			// Returning here would let Manager.Sync restart the task on its
+			// next tick and record another failed run and event every few
+			// seconds. Wait instead: a proxy change alters the config
+			// fingerprint, and pause/delete cancel the task, so Sync restarts
+			// it when there is something new to try. Only the short-lived
+			// health key is refreshed so the dashboard keeps the state.
+			waitWhileProxyUnavailable(ctx, noProxyHealthRefreshInterval, func() {
+				refreshedAt := time.Now().UTC()
+				e.db.UpdateMonitorHealth(model.MonitorHealth{
+					MonitorID:       m.ID,
+					ConsecutiveErrs: -1,
+					LastError:       "no valid proxies available",
+					LastErrorCode:   proxyErrorNoValidProxies,
+					ProxyState:      "unavailable",
+					RuntimeState:    "degraded",
+					StateSince:      now.Format(time.RFC3339),
+					UpdatedAt:       refreshedAt.Format(time.RFC3339),
+				})
+			})
 			return
 		}
 	}
@@ -1223,6 +1276,9 @@ func (e *Engine) observeFreeProxyRuntimeSuccess(
 		return
 	}
 	e.freeProxySuccessSeen[key] = now
+	if len(e.freeProxySuccessSeen) > freeProxySuccessSeenPruneThreshold {
+		pruneFreeProxySuccessSeen(e.freeProxySuccessSeen, now)
+	}
 	e.freeProxySuccessSeenMu.Unlock()
 
 	go func() {
@@ -1237,6 +1293,23 @@ func (e *Engine) observeFreeProxyRuntimeSuccess(
 			log.Printf("free proxy runtime success update failed: %v", err)
 		}
 	}()
+}
+
+// freeProxySuccessSeenPruneThreshold bounds the runtime-success throttle map.
+// Public proxies churn constantly, so without pruning the map would grow for
+// the life of the process.
+const freeProxySuccessSeenPruneThreshold = 4096
+
+// pruneFreeProxySuccessSeen drops entries older than twice the throttle
+// interval. Entries inside the interval are kept, so the one-touch-per-proxy-
+// per-interval throttle is unchanged. The caller holds freeProxySuccessSeenMu.
+func pruneFreeProxySuccessSeen(seen map[string]time.Time, now time.Time) {
+	cutoff := now.Add(-2 * freeProxyRuntimeSuccessInterval)
+	for key, lastSeen := range seen {
+		if lastSeen.Before(cutoff) {
+			delete(seen, key)
+		}
+	}
 }
 
 func clientProxyLabel(client *Client, fallback string) string {

@@ -48,6 +48,14 @@ func sellerHedgeAllowed(job enrichmentJob) bool {
 	return !job.backgroundOnly && job.proxySource != "free"
 }
 
+// persistsPastDeadline reports whether a claimed job must still be saved when
+// it can no longer be enriched or alerted. Strict jobs were never published and
+// their filter result is unknown; background and refresh jobs were already
+// saved by their first pass.
+func persistsPastDeadline(job enrichmentJob) bool {
+	return !job.refreshOnly && !job.requireSellerMatch && !job.backgroundOnly
+}
+
 func sellerEnrichmentIsBestEffort(requireSellerMatch bool, alertAfterEnrich bool) bool {
 	return !requireSellerMatch && !alertAfterEnrich
 }
@@ -120,9 +128,68 @@ func (e *Engine) startPipelines() {
 	}
 }
 
+// shutdownDrainBudget bounds how long Close spends persisting queued items so
+// the whole shutdown stays inside Compose's default stop timeout.
+const shutdownDrainBudget = 3 * time.Second
+
 func (e *Engine) Close() {
-	e.jobsCancel()
-	e.jobsWG.Wait()
+	e.closeOnce.Do(func() {
+		if e.jobsCancel != nil {
+			e.jobsCancel()
+		}
+		e.jobsWG.Wait()
+		e.persistPendingEnrichmentJobs(shutdownDrainBudget)
+	})
+}
+
+// persistPendingEnrichmentJobs saves claimed items whose enrichment job was
+// still queued at shutdown. Their Redis claim outlives the process, so without
+// this they would never reach the dashboard history. No network request and no
+// alert is made here. It must only run after every job worker has exited.
+func (e *Engine) persistPendingEnrichmentJobs(budget time.Duration) (saved int, skipped int) {
+	var pending []enrichmentJob
+	for _, queue := range []chan enrichmentJob{e.enrichmentCacheJobs, e.enrichmentFastJobs} {
+		if queue == nil {
+			continue
+		}
+		for drained := false; !drained; {
+			select {
+			case job := <-queue:
+				pending = append(pending, job)
+			default:
+				drained = true
+			}
+		}
+	}
+	if e.enrichmentScheduler != nil {
+		pending = append(pending, e.enrichmentScheduler.DrainPending()...)
+	}
+	if len(pending) == 0 {
+		return 0, 0
+	}
+	if e.db == nil {
+		log.Printf("shutdown: %d queued enrichment job(s) dropped without a store", len(pending))
+		return 0, len(pending)
+	}
+	deadline := time.Now().Add(budget)
+	for index, job := range pending {
+		if time.Now().After(deadline) {
+			skipped += len(pending) - index
+			break
+		}
+		if !persistsPastDeadline(job) {
+			skipped++
+			continue
+		}
+		if err := e.db.SaveItem(job.item); err != nil {
+			log.Printf("[%d] shutdown save item %d: %v", job.monitor.ID, job.item.ID, err)
+			skipped++
+			continue
+		}
+		saved++
+	}
+	log.Printf("shutdown: persisted %d queued item(s), skipped %d", saved, skipped)
+	return saved, skipped
 }
 
 func (e *Engine) enqueueItem(job enrichmentJob, publishNow bool) {
@@ -524,6 +591,14 @@ func (e *Engine) enrichAndPersist(job enrichmentJob) {
 	if !itemAlertDeadline(job.item).After(time.Now()) {
 		if job.alertAfterEnrich {
 			e.recordStaleItemAlert(alertJob{item: job.item, monitor: job.monitor}, "seller_enrichment_stale")
+		}
+		// The item is already claimed (and usually on the live feed). Keep it
+		// in the dashboard history even though enrichment and alerting missed
+		// their window; no request and no alert is made on this path.
+		if persistsPastDeadline(job) {
+			if err := e.db.SaveItem(job.item); err != nil {
+				log.Printf("[%d] save stale item %d: %v", job.monitor.ID, job.item.ID, err)
+			}
 		}
 		return
 	}

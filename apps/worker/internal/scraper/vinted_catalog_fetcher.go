@@ -3,8 +3,10 @@ package scraper
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"strings"
 
 	"vintrack-worker/internal/model"
@@ -13,6 +15,11 @@ import (
 )
 
 type VintedCatalogFetcher struct{}
+
+// errCatalogRegionMismatch marks a 200 catalog response whose prices are in a
+// different currency than the requested regional domain, which means the exit
+// was routed to another Vinted region.
+var errCatalogRegionMismatch = errors.New("catalog region mismatch")
 
 func (VintedCatalogFetcher) Name() string {
 	return "live"
@@ -78,6 +85,7 @@ func fetchCatalogAttempt(ctx context.Context, client *Client, initialURL string,
 	// The caller verified readiness while pinning this session. A concurrent
 	// reset can now invalidate its flags without changing this attempt's jar.
 	reqURL := initialURL
+	lastRedirectStatus := 0
 	for redirects := 0; redirects < 3; redirects++ {
 		req, err := http.NewRequestWithContext(ctx, "GET", reqURL, nil)
 		if err != nil {
@@ -104,6 +112,13 @@ func fetchCatalogAttempt(ctx context.Context, client *Client, initialURL string,
 			if err != nil {
 				return nil, 0, err
 			}
+			// Only same-site HTTPS redirects are followed. Anything else (a
+			// challenge, login, or foreign host) is reported as the HTTP result
+			// without another request so it is never retried on other exits.
+			if !catalogRedirectAllowed(initialURL, nextURL, domain) {
+				return nil, resp.StatusCode, nil
+			}
+			lastRedirectStatus = resp.StatusCode
 			reqURL = nextURL
 			continue
 		}
@@ -131,7 +146,32 @@ func fetchCatalogAttempt(ctx context.Context, client *Client, initialURL string,
 		}
 		return data.Items, 200, nil
 	}
-	return nil, 0, fmt.Errorf("catalog too many redirects for %s", domain)
+	// Redirect budget exhausted: report the last 3xx as an HTTP result rather
+	// than a retryable transport error.
+	return nil, lastRedirectStatus, nil
+}
+
+// catalogRedirectAllowed reports whether a catalog redirect stays on HTTPS and
+// on the original request host or the region's site/API host.
+func catalogRedirectAllowed(originalURL, nextURL, domain string) bool {
+	next, err := url.Parse(nextURL)
+	if err != nil || !strings.EqualFold(next.Scheme, "https") {
+		return false
+	}
+	host := strings.ToLower(next.Hostname())
+	if host == "" {
+		return false
+	}
+	if original, err := url.Parse(originalURL); err == nil {
+		if originalHost := strings.ToLower(original.Hostname()); originalHost != "" && host == originalHost {
+			return true
+		}
+	}
+	domain = strings.ToLower(strings.TrimSpace(domain))
+	if domain == "" {
+		return false
+	}
+	return host == domain || host == strings.ToLower(catalogAPIHost(domain))
 }
 
 func validateCatalogCurrency(domain string, items []model.VintedItem) error {
@@ -142,12 +182,12 @@ func validateCatalogCurrency(domain string, items []model.VintedItem) error {
 	for _, item := range items {
 		currency := strings.ToUpper(strings.TrimSpace(item.Price.Currency))
 		if currency != "" && currency != expected {
-			return fmt.Errorf("catalog currency mismatch for %s: got %s, want %s", domain, currency, expected)
+			return fmt.Errorf("catalog currency mismatch for %s: got %s, want %s: %w", domain, currency, expected, errCatalogRegionMismatch)
 		}
 		if item.TotalItemPrice != nil {
 			currency = strings.ToUpper(strings.TrimSpace(item.TotalItemPrice.Currency))
 			if currency != "" && currency != expected {
-				return fmt.Errorf("catalog total currency mismatch for %s: got %s, want %s", domain, currency, expected)
+				return fmt.Errorf("catalog total currency mismatch for %s: got %s, want %s: %w", domain, currency, expected, errCatalogRegionMismatch)
 			}
 		}
 	}
