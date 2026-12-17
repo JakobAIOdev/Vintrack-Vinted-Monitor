@@ -99,7 +99,17 @@ func (c *Client) injectStoredCookies() {
 		return
 	}
 	domainURL, _ := url.Parse(fmt.Sprintf("https://%s/", c.session.Domain))
-	c.httpClient.SetCookies(domainURL, parseCookieHeader(c.session.CookieHeader))
+	cookies := parseCookieHeader(c.session.CookieHeader)
+	// The browser holds datadome for the whole regional site, so Vinted's api
+	// host receives it too. Every other synced cookie stays on the account host.
+	if host := authCookieHost(c.session.Domain); IsSupportedAccountDomain(c.session.Domain) && strings.HasPrefix(host, "www.") {
+		for _, cookie := range cookies {
+			if cookie.Name == "datadome" {
+				cookie.Domain = "." + strings.TrimPrefix(host, "www.")
+			}
+		}
+	}
+	c.httpClient.SetCookies(domainURL, cookies)
 }
 
 func (c *Client) injectCachedSessionContext() {
@@ -1124,6 +1134,16 @@ func (c *Client) prepareCheckout(itemID, sellerID int64, save func(session.Check
 	wasFollowing := c.httpClient.GetFollowRedirect()
 	c.httpClient.SetFollowRedirect(false)
 	defer c.httpClient.SetFollowRedirect(wasFollowing)
+	// Per-step upstream durations in milliseconds, logged once per run so slow
+	// checkouts can be attributed to a step. Durations only, never content.
+	started := time.Now()
+	var steps []string
+	timed := func(name string, since time.Time) {
+		steps = append(steps, fmt.Sprintf("%s=%d", name, time.Since(since).Milliseconds()))
+	}
+	defer func() {
+		log.Printf("[checkout] timing ms: %s total=%d", strings.Join(steps, " "), time.Since(started).Milliseconds())
+	}()
 	link := session.CheckoutLink{
 		ItemID: itemID, SellerID: sellerID, Domain: c.session.Domain,
 		Status: "transaction_creating", CreatedAt: time.Now().UTC().Format(time.RFC3339),
@@ -1132,7 +1152,9 @@ func (c *Client) prepareCheckout(itemID, sellerID int64, save func(session.Check
 	if err := save(link); err != nil {
 		return nil, err
 	}
+	stepAt := time.Now()
 	transactionID, err := c.createBuyTransaction(itemID, sellerID)
+	timed("transaction", stepAt)
 	if err != nil {
 		return &link, err
 	}
@@ -1141,7 +1163,9 @@ func (c *Client) prepareCheckout(itemID, sellerID int64, save func(session.Check
 	if err := save(link); err != nil {
 		return &link, err
 	}
+	stepAt = time.Now()
 	build, err := c.buildPurchaseCheckout(itemID, transactionID, "")
+	timed("build", stepAt)
 	if err != nil {
 		return &link, err
 	}
@@ -1165,7 +1189,9 @@ func (c *Client) prepareCheckout(itemID, sellerID int64, save func(session.Check
 		if err := save(link); err != nil {
 			return &link, err
 		}
+		stepAt = time.Now()
 		updated, updateErr = c.updatePurchaseCheckout(build.PurchaseID, transactionID, checkoutComponents(preferences, paymentChoice, pickupPoint))
+		timed("update", stepAt)
 	}
 	// Switching to pickup can reveal Vinted's saved point. Confirm that exact
 	// point once with its current rate; never substitute another point on failure.
@@ -1183,7 +1209,9 @@ func (c *Client) prepareCheckout(itemID, sellerID int64, save func(session.Check
 			if err := save(link); err != nil {
 				return &link, err
 			}
+			stepAt = time.Now()
 			updated, updateErr = c.updatePurchaseCheckout(build.PurchaseID, transactionID, checkoutComponents(preferences, paymentChoice, pickupPoint))
+			timed("update", stepAt)
 		}
 	}
 	if updateErr != nil {
@@ -1230,7 +1258,9 @@ func (c *Client) prepareCheckout(itemID, sellerID int64, save func(session.Check
 			if err := save(link); err != nil {
 				return &link, err
 			}
+			stepAt = time.Now()
 			outcome, paymentErr := c.startCheckoutPayment(preferences.Payment, link.PurchaseID, link.TransactionID, updated.Checksum)
+			timed("payment", stepAt)
 			link.Status = "payment_outcome_unknown"
 			link.AutoCheckoutReason = "A payment request was sent but its outcome could not be verified. Check Vinted; do not start it again."
 			if paymentErr == nil {
@@ -1502,24 +1532,53 @@ func readCheckoutResponse(reader io.Reader) ([]byte, error) {
 	return body, nil
 }
 
+// createBuyTransaction opens (or returns the already open) purchase
+// transaction for an item. Vinted serves this from its messaging service on
+// the region's api host. A region that answers 404 there created nothing, so
+// only then is the earlier conversation endpoint used.
 func (c *Client) createBuyTransaction(itemID, sellerID int64) (int64, error) {
 	if itemID <= 0 || sellerID <= 0 || itemID > maxCheckoutSafeID || sellerID > maxCheckoutSafeID {
 		return 0, fmt.Errorf("invalid buy conversation target")
 	}
-	convoURL := fmt.Sprintf("https://%s/api/v2/conversations", c.session.Domain)
-	payload := map[string]interface{}{
+	itemURL := fmt.Sprintf("https://%s/items/%d", c.session.Domain, itemID)
+	if host := messagingHost(c.session.Domain); host != "" {
+		txID, err := c.postBuyTransaction(fmt.Sprintf("https://%s/messaging/main/inquiries", host), map[string]interface{}{
+			"item_ids":    []string{strconv.FormatInt(itemID, 10)},
+			"receiver_id": strconv.FormatInt(sellerID, 10),
+		}, itemURL)
+		if err == nil || UpstreamStatus(err) != http.StatusNotFound {
+			return txID, err
+		}
+	}
+	return c.postBuyTransaction(fmt.Sprintf("https://%s/api/v2/conversations", c.session.Domain), map[string]interface{}{
 		"initiator":        "buy",
 		"item_id":          itemID,
 		"opposite_user_id": sellerID,
-	}
-	body, _ := json.Marshal(payload)
+	}, itemURL)
+}
 
-	req, err := http.NewRequest("POST", convoURL, strings.NewReader(string(body)))
+// messagingHost derives the region's api host from an already validated
+// account domain: www.vinted.de -> api.vinted.de.
+func messagingHost(domain string) string {
+	host := authCookieHost(domain)
+	if !IsSupportedAccountDomain(domain) || !strings.HasPrefix(host, "www.") {
+		return ""
+	}
+	return "api." + strings.TrimPrefix(host, "www.")
+}
+
+func (c *Client) postBuyTransaction(endpoint string, payload map[string]interface{}, referer string) (int64, error) {
+	body, _ := json.Marshal(payload)
+	req, err := http.NewRequest("POST", endpoint, strings.NewReader(string(body)))
 	if err != nil {
 		return 0, fmt.Errorf("create buy conversation request: %w", err)
 	}
 	req.Header = c.apiHeadersWithBody()
-	req.Header.Set("Referer", fmt.Sprintf("https://%s/items/%d", c.session.Domain, itemID))
+	req.Header.Set("Referer", referer)
+	if req.URL.Host != c.session.Domain {
+		// The api host is another origin of the same site.
+		req.Header.Set("Sec-Fetch-Site", "same-site")
+	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -1532,14 +1591,15 @@ func (c *Client) createBuyTransaction(itemID, sellerID int64) (int64, error) {
 		return 0, err
 	}
 	bodyStr := strings.TrimSpace(string(respBody))
-	log.Printf("[vinted] POST /api/v2/conversations (buy) -> %d", resp.StatusCode)
+	log.Printf("[vinted] POST %s (buy) -> %d", req.URL.Path, resp.StatusCode)
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return 0, vintedHTTPError("buy conversation", resp.StatusCode, bodyStr)
 	}
 
 	var convoResp struct {
-		Conversation struct {
+		TransactionID json.RawMessage `json:"transaction_id"`
+		Conversation  struct {
 			Transaction struct {
 				ID json.RawMessage `json:"id"`
 			} `json:"transaction"`
@@ -1551,7 +1611,11 @@ func (c *Client) createBuyTransaction(itemID, sellerID int64) (int64, error) {
 	if err := json.Unmarshal(respBody, &convoResp); err != nil {
 		return 0, fmt.Errorf("invalid buy conversation response")
 	}
-	id := convoResp.Conversation.Transaction.ID
+	// Only explicit transaction fields may select the checkout build.
+	id := convoResp.TransactionID
+	if len(id) == 0 || string(id) == "null" {
+		id = convoResp.Conversation.Transaction.ID
+	}
 	if len(id) == 0 || string(id) == "null" {
 		id = convoResp.Transaction.ID
 	}

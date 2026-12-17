@@ -66,7 +66,15 @@ func TestCheckoutChainUsesAuthenticatedProxyWithoutDirectFallback(t *testing.T) 
 					t.Error("lost CSRF context")
 				}
 				for name, expected := range map[string]string{"datadome": "synthetic-context", "anon_id": "synthetic-anon", "_vinted_fr_session": "synthetic-session", "v_udt": "synthetic-device"} {
-					if cookie, _ := r.Cookie(name); cookie == nil || cookie.Value != expected {
+					cookie, _ := r.Cookie(name)
+					// Vinted's api host gets the site-wide datadome cookie only.
+					if r.URL.Path == "/messaging/main/inquiries" && name != "datadome" {
+						if cookie != nil {
+							t.Errorf("account-host cookie %s reached the api host", name)
+						}
+						continue
+					}
+					if cookie == nil || cookie.Value != expected {
 						t.Errorf("lost browser checkout cookie %s", name)
 					}
 				}
@@ -75,8 +83,8 @@ func TestCheckoutChainUsesAuthenticatedProxyWithoutDirectFallback(t *testing.T) 
 				}
 				w.Header().Set("Content-Type", "application/json")
 				switch r.Method + " " + r.URL.Path {
-				case "POST /api/v2/conversations":
-					fmt.Fprint(w, `{"conversation":{"transaction":{"id":77}}}`)
+				case "POST /messaging/main/inquiries":
+					fmt.Fprint(w, `{"conversation_id":"synthetic-conversation","inquiry_id":"synthetic-inquiry","transaction_id":"77"}`)
 				case "POST /api/v2/purchases/checkout/build":
 					json.NewEncoder(w).Encode(build)
 				case "PUT /api/v2/purchases/synthetic-purchase/checkout":

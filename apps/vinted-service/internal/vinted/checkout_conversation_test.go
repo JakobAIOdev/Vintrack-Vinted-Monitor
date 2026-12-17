@@ -8,14 +8,43 @@ import (
 	"vintrack-vinted/internal/session"
 )
 
-func TestBuyConversationUsesObservedNumericTargetShape(t *testing.T) {
-	client, transport := testClient(fakeHTTPResult{status: 200, body: `{"conversation":{"transaction":{"id":77}}}`})
+func TestBuyTransactionUsesTheRegionalMessagingInquiry(t *testing.T) {
+	client, transport := testClient(fakeHTTPResult{status: 200, body: `{"conversation_id":"1","inquiry_id":"2","transaction_id":"77"}`})
 	id, err := client.createBuyTransaction(12345678901, 456)
 	if err != nil || id != 77 || len(transport.requests) != 1 {
 		t.Fatalf("unexpected transaction result: %v", err)
 	}
 	req := transport.requests[0]
-	if req.Method != "POST" || req.URL.Path != "/api/v2/conversations" {
+	if req.Method != "POST" || req.URL.Host != "api.vinted.cz" || req.URL.Path != "/messaging/main/inquiries" {
+		t.Fatal("wrong inquiry endpoint")
+	}
+	if req.Header.Get("Sec-Fetch-Site") != "same-site" || req.Header.Get("Origin") != "https://www.vinted.cz" {
+		t.Fatal("inquiry did not look like a same-site request from the account host")
+	}
+	body, err := io.ReadAll(req.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatal(err)
+	}
+	items, _ := payload["item_ids"].([]interface{})
+	if len(items) != 1 || items[0] != "12345678901" || payload["receiver_id"] != "456" || len(payload) != 2 {
+		t.Fatal("inquiry request did not use the observed string IDs")
+	}
+}
+
+// A region that does not serve the messaging route answers 404 and created
+// nothing there; only then is the earlier conversation endpoint used.
+func TestBuyTransactionFallsBackToConversationOnlyAfterInquiry404(t *testing.T) {
+	client, transport := testClient(fakeHTTPResult{status: 404, body: `not found`}, fakeHTTPResult{status: 200, body: `{"conversation":{"transaction":{"id":77}}}`})
+	id, err := client.createBuyTransaction(12345678901, 456)
+	if err != nil || id != 77 || len(transport.requests) != 2 {
+		t.Fatalf("unexpected transaction result: %v", err)
+	}
+	req := transport.requests[1]
+	if req.Method != "POST" || req.URL.Host != "www.vinted.cz" || req.URL.Path != "/api/v2/conversations" || req.Header.Get("Sec-Fetch-Site") != "same-origin" {
 		t.Fatal("wrong conversation endpoint")
 	}
 	body, err := io.ReadAll(req.Body)
@@ -28,6 +57,17 @@ func TestBuyConversationUsesObservedNumericTargetShape(t *testing.T) {
 	}
 	if payload["initiator"] != "buy" || payload["item_id"] != float64(12345678901) || payload["opposite_user_id"] != float64(456) || len(payload) != 3 {
 		t.Fatal("conversation request did not use numeric target IDs")
+	}
+
+	for _, status := range []int{400, 401, 403, 429, 500, 503} {
+		client, transport := testClient(fakeHTTPResult{status: status, body: `{}`}, fakeHTTPResult{status: 200, body: `{"transaction":{"id":77}}`})
+		if id, err := client.createBuyTransaction(123, 456); err == nil || id != 0 || len(transport.requests) != 1 {
+			t.Fatalf("inquiry HTTP %d was retried on another endpoint", status)
+		}
+	}
+	client, transport = testClient(fakeHTTPResult{status: 200, body: `{"transaction_id":"077"}`}, fakeHTTPResult{status: 200, body: `{"transaction":{"id":77}}`})
+	if id, err := client.createBuyTransaction(123, 456); err == nil || id != 0 || len(transport.requests) != 1 {
+		t.Fatal("malformed inquiry transaction ID was replaced by another endpoint")
 	}
 }
 
