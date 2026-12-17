@@ -110,6 +110,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The linked session changed while saving; retry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/account/domain:
     post:
       tags: [Account]
@@ -133,6 +139,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The linked session changed while saving; retry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/account/unlink:
     delete:
       tags: [Account]
@@ -225,6 +237,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The browser sync code was already used or another completion is in progress.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/account/browser-link/create:
     post:
       tags: [Browser Sync]
@@ -258,6 +276,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SyncCompletedResponse"
+        "401":
+          description: The browser link token is invalid or was revoked during the sync.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "404":
@@ -283,6 +307,18 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "502":
           $ref: "#/components/responses/UpstreamError"
+        "403":
+          description: The Vinted session needs to be refreshed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Vinted is rate limiting this action or declined the request from the server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/items/unlike:
     post:
       tags: [Items]
@@ -302,6 +338,18 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "502":
           $ref: "#/components/responses/UpstreamError"
+        "403":
+          description: The Vinted session needs to be refreshed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Vinted is rate limiting this action or declined the request from the server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/items/liked:
     get:
       tags: [Items]

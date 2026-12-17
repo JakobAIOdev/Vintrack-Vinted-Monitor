@@ -983,7 +983,7 @@ func (c *Client) doLike(itemID int64) error {
 		return nil
 	}
 
-	return fmt.Errorf("like failed (HTTP %d): %s", resp.StatusCode, truncate(bodyStr, 300))
+	return vintedHTTPError("like", resp.StatusCode, bodyStr)
 }
 
 func minInt(a, b int) int {
@@ -1039,7 +1039,7 @@ func (c *Client) doUnlike(itemID int64) error {
 		return nil
 	}
 
-	return fmt.Errorf("unlike failed (HTTP %d): %s", resp.StatusCode, truncate(bodyStr, 300))
+	return vintedHTTPError("unlike", resp.StatusCode, bodyStr)
 }
 
 type BuyResponse struct {
@@ -2526,8 +2526,12 @@ func (c *Client) executeRefreshRequest() ([]byte, error) {
 	return body, nil
 }
 
+// shouldAttemptTokenRefresh reports whether a failed request may be followed by
+// one token refresh and one repeat. Only a definitive authentication failure
+// qualifies; a 403 or a security challenge is a denial and is never answered
+// with more requests.
 func shouldAttemptTokenRefresh(err error) bool {
-	if err == nil {
+	if err == nil || ContextRejected(err) {
 		return false
 	}
 
@@ -2535,12 +2539,11 @@ func shouldAttemptTokenRefresh(err error) bool {
 	if errors.As(err, &authErr) {
 		return true
 	}
-	if status := UpstreamStatus(err); status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return true
+	if status := UpstreamStatus(err); status != 0 {
+		return status == http.StatusUnauthorized
 	}
 
-	msg := err.Error()
-	return strings.Contains(msg, "HTTP 401") || strings.Contains(msg, "HTTP 403")
+	return strings.Contains(err.Error(), "HTTP 401")
 }
 
 func (c *Client) GetFavourites(vintedUserID int64, page string) (*FavoritesResponse, error) {

@@ -43,7 +43,20 @@ func NewServer(sessions *session.Manager, addr string) *Server {
 const browserSyncTTL = 10 * time.Minute
 const browserLinkTTL = 180 * 24 * time.Hour
 const proactiveRefreshWindow = 15 * time.Minute
-const refreshLockTTL = 45 * time.Second
+
+// refreshLockTTL must exceed the worst case under the lock (two warmups, the
+// refresh request and the durable write) so a second refresh cannot replay the
+// same single-use refresh token while the first is still running.
+const refreshLockTTL = 2 * time.Minute
+
+// refreshWaitInterval is how long a caller waits between checks while another
+// request holds the refresh lock. Tests shorten it.
+var refreshWaitInterval = 500 * time.Millisecond
+
+var (
+	errRefreshInProgress = errors.New("session refresh is already in progress")
+	errSessionChanged    = errors.New("linked session changed during refresh")
+)
 
 // maxRequestBodyBytes bounds every JSON request body the service decodes.
 const maxRequestBodyBytes = 64 * 1024
@@ -405,6 +418,13 @@ func serverSideTokenRefreshAllowed(sess *session.VintedSession) bool {
 	return sess != nil && !sess.BrowserLinked && strings.TrimSpace(sess.RefreshToken) != ""
 }
 
+// sessionKnownDead reports a session whose access token has expired by its own
+// claim and that cannot be refreshed server-side. No request can succeed with
+// it until the member supplies new credentials.
+func sessionKnownDead(sess *session.VintedSession) bool {
+	return sess != nil && accessTokenExpired(sess.AccessToken) && !serverSideTokenRefreshAllowed(sess)
+}
+
 func sessionForServerSideClient(sess *session.VintedSession) *session.VintedSession {
 	if sess == nil || !sess.BrowserLinked || strings.TrimSpace(sess.RefreshToken) == "" {
 		return sess
@@ -426,9 +446,27 @@ func (s *Server) canonicalizeSessionDomain(sess *session.VintedSession) {
 	}
 
 	sess.Domain = normalized
-	if err := s.sessions.Store(*sess); err != nil {
-		log.Printf("[server] failed to persist canonical domain for user %s: %v", sess.UserID, err)
+	s.storeSessionUpdate(sess)
+}
+
+// storeSessionUpdate writes a status or field change only while the stored
+// session is still the one sess was read from. A browser sync or refresh that
+// landed in between is kept, and an unlinked account is not re-created. The
+// callers never change AccessToken or LinkedAt, the fields StoreIfCurrent
+// compares, so sess serves as both the expected and the new record.
+func (s *Server) storeSessionUpdate(sess *session.VintedSession) bool {
+	if sess == nil {
+		return false
 	}
+	stored, err := s.sessions.StoreIfCurrent(*sess, *sess)
+	if err != nil {
+		log.Printf("[session] failed to update session for user %s: %v", sess.UserID, err)
+		return false
+	}
+	if !stored {
+		log.Printf("[session] session for user %s changed; update discarded", sess.UserID)
+	}
+	return stored
 }
 
 func (s *Server) refreshSessionWithLock(userID string, sess *session.VintedSession) (*session.VintedSession, *vinted.Client, error) {
@@ -441,18 +479,20 @@ func (s *Server) refreshSessionWithLock(userID string, sess *session.VintedSessi
 	if strings.TrimSpace(sess.RefreshToken) == "" {
 		sess.Status = "missing_refresh_token"
 		sess.InvalidReason = "missing_refresh_token"
-		_ = s.sessions.Store(*sess)
+		s.storeSessionUpdate(sess)
 		return nil, nil, errors.New("no refresh token available")
 	}
 
 	lockToken, acquired, err := s.sessions.AcquireRefreshLock(userID, refreshLockTTL)
 	if err != nil {
-		log.Printf("[session] failed to acquire refresh lock for user %s: %v", userID, err)
+		// Without the lock state nothing is known about other refreshes;
+		// waiting would only delay the same error.
+		return nil, nil, fmt.Errorf("acquire session refresh lock: %w", err)
 	}
 
 	if !acquired {
 		for attempt := 0; attempt < 10; attempt++ {
-			time.Sleep(500 * time.Millisecond)
+			time.Sleep(refreshWaitInterval)
 			latest, err := s.sessions.Get(userID)
 			if err != nil || latest == nil {
 				continue
@@ -468,7 +508,7 @@ func (s *Server) refreshSessionWithLock(userID string, sess *session.VintedSessi
 				return latest, client, nil
 			}
 		}
-		return nil, nil, errors.New("session refresh is already in progress")
+		return nil, nil, errRefreshInProgress
 	}
 	defer func() {
 		if err := s.sessions.ReleaseRefreshLock(userID, lockToken); err != nil {
@@ -480,8 +520,16 @@ func (s *Server) refreshSessionWithLock(userID string, sess *session.VintedSessi
 	if err != nil {
 		return nil, nil, err
 	}
-	if latest != nil {
-		sess = latest
+	if latest == nil {
+		// The account was unlinked meanwhile; nothing may be refreshed or
+		// written back.
+		return nil, nil, errSessionChanged
+	}
+	sess = latest
+	if sess.BrowserLinked || strings.TrimSpace(sess.RefreshToken) == "" {
+		// The session was replaced (for example re-linked through the
+		// extension) and is no longer refreshed server-side.
+		return nil, nil, errSessionChanged
 	}
 	if !accessTokenExpiresWithin(sess.AccessToken, proactiveRefreshWindow) && sess.Status == "active" {
 		client, err := vinted.NewClient(sess)
@@ -493,6 +541,7 @@ func (s *Server) refreshSessionWithLock(userID string, sess *session.VintedSessi
 		return sess, client, err
 	}
 
+	before := *sess
 	client, err := vinted.NewClient(sess)
 	if err != nil {
 		return nil, nil, err
@@ -512,8 +561,12 @@ func (s *Server) refreshSessionWithLock(userID string, sess *session.VintedSessi
 	updated.LastRefreshAt = now
 	updated.LastValidAt = now
 	updated.InvalidReason = ""
-	if err := s.sessions.Store(*updated); err != nil {
+	stored, err := s.sessions.StoreIfCurrent(before, *updated)
+	if err != nil {
 		return nil, nil, err
+	}
+	if !stored {
+		return nil, nil, errSessionChanged
 	}
 
 	return updated, client, nil
@@ -542,7 +595,8 @@ func (s *Server) ValidateSessionForKeepAlive(sess *session.VintedSession) sessio
 
 	client, err := vinted.NewClient(sessionForServerSideClient(sess))
 	if err != nil {
-		return session.KeepAliveRejected
+		// A client that cannot be built says nothing about the credentials.
+		return session.KeepAliveFailed
 	}
 	if err := client.WarmUp(); err != nil {
 		log.Printf("[keep-alive] warmup warning for user %s: %v", sess.UserID, err)
@@ -588,10 +642,28 @@ func (s *Server) ValidateSessionForKeepAlive(sess *session.VintedSession) sessio
 func (s *Server) refreshForKeepAlive(sess *session.VintedSession) session.KeepAliveOutcome {
 	if _, _, err := s.refreshSessionWithLock(sess.UserID, sess); err != nil {
 		log.Printf("[keep-alive] token refresh failed for user %s: %v", sess.UserID, err)
-		return session.KeepAliveRejected
+		return keepAliveOutcomeForRefreshError(err)
 	}
 	log.Printf("[keep-alive] token refreshed for user %s", sess.UserID)
 	return session.KeepAliveStored
+}
+
+// keepAliveOutcomeForRefreshError classifies a failed keep-alive refresh.
+// Only a definitive rejection of the credentials is terminal; contention,
+// denials and ambiguous failures leave the session for a later round.
+func keepAliveOutcomeForRefreshError(err error) session.KeepAliveOutcome {
+	if errors.Is(err, errRefreshInProgress) || errors.Is(err, errSessionChanged) {
+		return session.KeepAliveDeferred
+	}
+	status := vinted.UpstreamStatus(err)
+	if status == http.StatusTooManyRequests || vinted.ContextRejected(err) {
+		return session.KeepAliveDeferred
+	}
+	var authErr *vinted.AuthError
+	if errors.As(err, &authErr) || status == http.StatusBadRequest || status == http.StatusUnauthorized {
+		return session.KeepAliveRejected
+	}
+	return session.KeepAliveFailed
 }
 
 type accountSessionClient interface {
@@ -642,6 +714,31 @@ func (s *Server) getSessionAndClient(r *http.Request, w http.ResponseWriter) (*s
 
 	s.canonicalizeSessionDomain(sess)
 
+	if sessionKnownDead(sess) {
+		// The token's own expiry has passed and only the member can supply a
+		// new one; a request to Vinted cannot succeed.
+		if sess.BrowserLinked {
+			if sess.Status != "needs_browser_sync" {
+				sess.Status = "needs_browser_sync"
+				sess.InvalidReason = "browser_session_validation_failed"
+				s.storeSessionUpdate(sess)
+			}
+			writeJSON(w, http.StatusForbidden, map[string]interface{}{
+				"error":                 "The linked Vinted session needs to be refreshed from your browser.",
+				"code":                  "vinted_session_refresh_required",
+				"requires_browser_sync": true,
+			})
+		} else {
+			if sess.Status != "needs_browser_reauth" {
+				sess.Status = "needs_browser_reauth"
+				sess.InvalidReason = "access_token_expired"
+				s.storeSessionUpdate(sess)
+			}
+			writeError(w, "Vinted session needs browser re-authentication", 403)
+		}
+		return nil, nil, false
+	}
+
 	if serverSideTokenRefreshAllowed(sess) && accessTokenExpiresWithin(sess.AccessToken, proactiveRefreshWindow) {
 		refreshed, refreshedClient, err := s.refreshSessionWithLock(userID, sess)
 		if err != nil {
@@ -649,13 +746,13 @@ func (s *Server) getSessionAndClient(r *http.Request, w http.ResponseWriter) (*s
 			if accessTokenExpired(sess.AccessToken) {
 				sess.Status = "needs_browser_reauth"
 				sess.InvalidReason = "access_token_expired_refresh_failed"
-				_ = s.sessions.Store(*sess)
+				s.storeSessionUpdate(sess)
 				writeError(w, "Vinted session needs browser re-authentication", 403)
 				return nil, nil, false
 			}
 			sess.Status = "degraded"
 			sess.InvalidReason = "proactive_refresh_failed"
-			_ = s.sessions.Store(*sess)
+			s.storeSessionUpdate(sess)
 		} else {
 			return refreshed, refreshedClient, true
 		}
@@ -694,12 +791,12 @@ func (s *Server) getSessionAndClient(r *http.Request, w http.ResponseWriter) (*s
 			sess.LastCheck = now
 			sess.LastValidAt = now
 			sess.InvalidReason = ""
-			_ = s.sessions.Store(*sess)
+			s.storeSessionUpdate(sess)
 		} else {
 			if sess.BrowserLinked {
 				sess.Status = "needs_browser_sync"
 				sess.InvalidReason = "browser_session_validation_failed"
-				_ = s.sessions.Store(*sess)
+				s.storeSessionUpdate(sess)
 				writeJSON(w, http.StatusForbidden, map[string]interface{}{
 					"error":                 "The linked Vinted session needs to be refreshed from your browser.",
 					"code":                  "vinted_session_refresh_required",
@@ -710,7 +807,7 @@ func (s *Server) getSessionAndClient(r *http.Request, w http.ResponseWriter) (*s
 			} else {
 				sess.Status = "needs_browser_reauth"
 				sess.InvalidReason = "validation_failed_after_refresh"
-				_ = s.sessions.Store(*sess)
+				s.storeSessionUpdate(sess)
 				writeError(w, "Vinted session needs browser re-authentication", 403)
 			}
 			return nil, nil, false
@@ -1028,6 +1125,30 @@ func (s *Server) handleBrowserSyncComplete(w http.ResponseWriter, r *http.Reques
 		writeError(w, "browser sync request expired or not found", 404)
 		return
 	}
+	if syncReq.Status == "completed" {
+		writeError(w, "browser sync code was already used", 409)
+		return
+	}
+	// A code links one session. The claim stops a replay and a concurrent
+	// second completion; it is released when this completion does not link.
+	claimed, err := s.sessions.ClaimBrowserSyncRequest(req.Code, browserSyncTTL)
+	if err != nil {
+		writeError(w, "browser sync fetch error", 500)
+		return
+	}
+	if !claimed {
+		writeError(w, "browser sync is already in progress or was already used", 409)
+		return
+	}
+	completed := false
+	defer func() {
+		if completed {
+			return
+		}
+		if err := s.sessions.ReleaseBrowserSyncClaim(req.Code); err != nil {
+			log.Printf("[browser-sync] failed to release claim for user %s: %v", syncReq.UserID, err)
+		}
+	}()
 	if !s.requireFeature(w, syncReq.UserID, "vinted_account") {
 		return
 	}
@@ -1079,6 +1200,7 @@ func (s *Server) handleBrowserSyncComplete(w http.ResponseWriter, r *http.Reques
 		writeError(w, "failed to save session", 500)
 		return
 	}
+	completed = true
 
 	syncReq.Status = "completed"
 	syncReq.Domain = linkedSession.Domain
@@ -1286,6 +1408,12 @@ func (s *Server) handleExtensionSyncComplete(w http.ResponseWriter, r *http.Requ
 	linkedSession.InvalidReason = ""
 	linkedSession.LastBrowserSync = linkedSession.LastValidAt
 
+	// Validation took network round trips; the member may have unlinked the
+	// account meanwhile, and that must not be undone.
+	if !s.browserLinkStillValid(req.LinkToken) {
+		writeError(w, "browser link was revoked", 401)
+		return
+	}
 	if err := s.sessions.Store(*linkedSession); err != nil {
 		writeError(w, "failed to save session", 500)
 		return
@@ -1301,6 +1429,42 @@ func (s *Server) handleExtensionSyncComplete(w http.ResponseWriter, r *http.Requ
 		"vinted_id":   linkedSession.VintedUserID,
 		"domain":      linkedSession.Domain,
 	})
+}
+
+// browserLinkStillValid reports whether the browser link token still resolves
+// to a link. A lookup error counts as revoked.
+func (s *Server) browserLinkStillValid(token string) bool {
+	link, err := s.sessions.GetBrowserLinkByToken(token)
+	if err != nil {
+		log.Printf("[extension-sync] browser link re-check failed: %v", err)
+		return false
+	}
+	return link != nil
+}
+
+// updateSessionField applies change to the stored session and writes it only
+// while that session is still current. On a concurrent change it re-reads and
+// tries once more. It writes the HTTP error and returns nil on failure.
+func (s *Server) updateSessionField(w http.ResponseWriter, userID string, sess *session.VintedSession, change func(*session.VintedSession)) *session.VintedSession {
+	change(sess)
+	if s.storeSessionUpdate(sess) {
+		return sess
+	}
+	latest, err := s.sessions.Get(userID)
+	if err != nil {
+		writeError(w, "session fetch error", 500)
+		return nil
+	}
+	if latest == nil {
+		writeError(w, "no linked Vinted account", 404)
+		return nil
+	}
+	change(latest)
+	if s.storeSessionUpdate(latest) {
+		return latest
+	}
+	writeError(w, "linked session changed, retry", 409)
+	return nil
 }
 
 type updatePhoneNumberRequest struct {
@@ -1344,10 +1508,11 @@ func (s *Server) handleUpdateDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sess.Domain = domain
-	sess.LastCheck = time.Now().UTC().Format(time.RFC3339)
-	if err := s.sessions.Store(*sess); err != nil {
-		writeError(w, "failed to save domain", 500)
+	sess = s.updateSessionField(w, userID, sess, func(target *session.VintedSession) {
+		target.Domain = domain
+		target.LastCheck = time.Now().UTC().Format(time.RFC3339)
+	})
+	if sess == nil {
 		return
 	}
 
@@ -1380,10 +1545,12 @@ func (s *Server) handleUpdatePhoneNumber(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	sess.PhoneNumber = strings.TrimSpace(req.PhoneNumber)
-	sess.LastCheck = time.Now().UTC().Format(time.RFC3339)
-	if err := s.sessions.Store(*sess); err != nil {
-		writeError(w, "failed to save phone number", 500)
+	phoneNumber := strings.TrimSpace(req.PhoneNumber)
+	sess = s.updateSessionField(w, userID, sess, func(target *session.VintedSession) {
+		target.PhoneNumber = phoneNumber
+		target.LastCheck = time.Now().UTC().Format(time.RFC3339)
+	})
+	if sess == nil {
 		return
 	}
 
@@ -1485,6 +1652,22 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, info)
 }
 
+// writeLikeError answers a failed like or unlike with a fixed message. Upstream
+// response text is never returned to the browser.
+func writeLikeError(w http.ResponseWriter, err error, fallback string) {
+	var authErr *vinted.AuthError
+	switch {
+	case errors.As(err, &authErr) || vinted.UpstreamStatus(err) == http.StatusUnauthorized:
+		writeError(w, "Vinted session needs to be refreshed", http.StatusForbidden)
+	case vinted.UpstreamStatus(err) == http.StatusTooManyRequests:
+		writeError(w, "Vinted is rate limiting this action", http.StatusServiceUnavailable)
+	case vinted.ContextRejected(err):
+		writeError(w, "Vinted declined this request from the server", http.StatusServiceUnavailable)
+	default:
+		writeError(w, fallback, http.StatusBadGateway)
+	}
+}
+
 type itemRequest struct {
 	ItemID int64 `json:"item_id"`
 }
@@ -1502,7 +1685,8 @@ func (s *Server) handleLike(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := client.LikeItem(req.ItemID); err != nil {
-		writeError(w, "like failed: "+err.Error(), 502)
+		log.Printf("[like] like failed for user %s: %v", sess.UserID, err)
+		writeLikeError(w, err, "like failed")
 		return
 	}
 
@@ -1527,7 +1711,8 @@ func (s *Server) handleUnlike(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := client.UnlikeItem(req.ItemID); err != nil {
-		writeError(w, "unlike failed: "+err.Error(), 502)
+		log.Printf("[like] unlike failed for user %s: %v", sess.UserID, err)
+		writeLikeError(w, err, "unlike failed")
 		return
 	}
 
@@ -1891,7 +2076,7 @@ func (s *Server) handleNotifications(w http.ResponseWriter, r *http.Request) {
 			if sess.BrowserLinked {
 				sess.Status = "needs_browser_sync"
 				sess.InvalidReason = "notifications_auth_rejected"
-				_ = s.sessions.Store(*sess)
+				s.storeSessionUpdate(sess)
 				writeJSON(w, http.StatusForbidden, map[string]interface{}{
 					"error":                 "The linked Vinted session needs to be refreshed from your browser.",
 					"code":                  "vinted_session_refresh_required",
@@ -1900,7 +2085,7 @@ func (s *Server) handleNotifications(w http.ResponseWriter, r *http.Request) {
 			} else {
 				sess.Status = "needs_browser_reauth"
 				sess.InvalidReason = "notifications_auth_rejected"
-				_ = s.sessions.Store(*sess)
+				s.storeSessionUpdate(sess)
 				writeJSON(w, http.StatusForbidden, map[string]interface{}{
 					"error":                   "The Vinted session has expired. Please refresh or update the linked session.",
 					"code":                    "vinted_session_reauth_required",
@@ -2165,6 +2350,19 @@ func (s *Server) handleSendOffer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]interface{}{"status": "sent", "item_id": req.ItemID, "price": req.Price})
 }
 
+// refreshFailureMessage returns a message without storage or transport
+// details. Typed Vinted errors carry only fixed text and status codes.
+func refreshFailureMessage(err error) string {
+	switch {
+	case errors.Is(err, errRefreshInProgress), errors.Is(err, errSessionChanged):
+		return "token refresh failed: " + err.Error()
+	case vinted.UpstreamStatus(err) != 0:
+		return "token refresh failed: " + err.Error()
+	default:
+		return "token refresh failed"
+	}
+}
+
 func (s *Server) handleRefreshToken(w http.ResponseWriter, r *http.Request) {
 	userID := getUserID(r)
 	if userID == "" {
@@ -2193,7 +2391,7 @@ func (s *Server) handleRefreshToken(w http.ResponseWriter, r *http.Request) {
 	updated, _, err := s.refreshSessionWithLock(userID, sess)
 	if err != nil {
 		log.Printf("[refresh] token refresh failed for user %s: %v", userID, err)
-		writeError(w, "token refresh failed: "+err.Error(), 502)
+		writeError(w, refreshFailureMessage(err), 502)
 		return
 	}
 
