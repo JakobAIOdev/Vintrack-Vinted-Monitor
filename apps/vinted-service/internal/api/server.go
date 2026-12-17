@@ -1483,6 +1483,9 @@ func (s *Server) completeExtensionSync(w http.ResponseWriter, link *session.Brow
 
 	info, err := accountInfoWithRefresh(client)
 	if err != nil {
+		// The error text carries only the step, HTTP status and Vinted's error
+		// enum, never response bodies or tokens.
+		log.Printf("[extension-sync] account validation failed for user %s: %v", link.UserID, err)
 		if reason, pause := extensionSyncPauseFor(err); reason != "" {
 			// Vinted did not reject the token, so the browser must not be
 			// told to renew it, and the stored session stays as it is.

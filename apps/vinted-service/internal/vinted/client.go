@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -836,9 +837,12 @@ func parseUserIDFromJWT(token string) (int64, string) {
 
 // validateAccountAccess verifies a protected endpoint before profile metadata
 // or JWT claims can be treated as evidence of an authenticated session.
-// Keep the response in memory and never log conversations or response bodies.
+// Vinted answers /api/v2/users/current only for a signed-in member (an
+// anonymous token gets 403 access_denied). The former /api/v2/inbox check was
+// retired by Vinted in December 2026 and now answers 404 for everyone.
+// Keep the response in memory and never log response bodies.
 func (c *Client) validateAccountAccess() error {
-	req, err := http.NewRequest("GET", fmt.Sprintf("https://%s/api/v2/inbox?page=1&per_page=1", c.session.Domain), nil)
+	req, err := http.NewRequest("GET", fmt.Sprintf("https://%s/api/v2/users/current", c.session.Domain), nil)
 	if err != nil {
 		return fmt.Errorf("create account validation request: %w", err)
 	}
@@ -856,16 +860,18 @@ func (c *Client) validateAccountAccess() error {
 		return fmt.Errorf("account validation response exceeds limit")
 	}
 	if resp.StatusCode != http.StatusOK {
+		log.Printf("[vinted] account validation response: %s", describeAccountResponse(resp.StatusCode, resp.Header.Get("Content-Type"), body))
 		return withRetryAfter(vintedHTTPError("account validation", resp.StatusCode, string(body)), resp.Header)
 	}
 	var result struct {
-		Code          int                `json:"code"`
-		Conversations *[]json.RawMessage `json:"conversations"`
-		Pagination    *struct {
-			CurrentPage int `json:"current_page"`
-		} `json:"pagination"`
+		Code int `json:"code"`
+		User *struct {
+			ID    int64  `json:"id"`
+			Login string `json:"login"`
+		} `json:"user"`
 	}
-	if json.Unmarshal(body, &result) != nil || result.Code != 0 || result.Conversations == nil || result.Pagination == nil {
+	if json.Unmarshal(body, &result) != nil || result.Code != 0 || result.User == nil || result.User.ID <= 0 || strings.TrimSpace(result.User.Login) == "" {
+		log.Printf("[vinted] account validation response has an unexpected shape: %s", describeAccountResponse(resp.StatusCode, resp.Header.Get("Content-Type"), body))
 		return fmt.Errorf("account validation response is invalid")
 	}
 	return nil
@@ -910,6 +916,7 @@ func (c *Client) getAccountProfile(path string, expectedID int64) (*AccountInfo,
 		return nil, fmt.Errorf("account profile response exceeds limit")
 	}
 	if resp.StatusCode != http.StatusOK {
+		log.Printf("[vinted] account profile response: %s", describeAccountResponse(resp.StatusCode, resp.Header.Get("Content-Type"), body))
 		return nil, withRetryAfter(vintedHTTPError("account profile", resp.StatusCode, string(body)), resp.Header)
 	}
 
@@ -918,21 +925,53 @@ func (c *Client) getAccountProfile(path string, expectedID int64) (*AccountInfo,
 		User AccountInfo `json:"user"`
 	}
 	if err := json.Unmarshal(body, &wrapper); err != nil || wrapper.Code != 0 {
+		log.Printf("[vinted] account profile response has an unexpected shape: %s", describeAccountResponse(resp.StatusCode, resp.Header.Get("Content-Type"), body))
 		return nil, fmt.Errorf("account profile response is invalid")
 	}
 	info := wrapper.User
 	if info.ID == 0 {
 		if err := json.Unmarshal(body, &info); err != nil {
+			log.Printf("[vinted] account profile response has an unexpected shape: %s", describeAccountResponse(resp.StatusCode, resp.Header.Get("Content-Type"), body))
 			return nil, fmt.Errorf("account profile response is invalid")
 		}
 	}
 	if info.ID <= 0 || strings.TrimSpace(info.Login) == "" {
+		log.Printf("[vinted] account profile response is incomplete: %s", describeAccountResponse(resp.StatusCode, resp.Header.Get("Content-Type"), body))
 		return nil, fmt.Errorf("account profile response is incomplete")
 	}
 	if expectedID > 0 && info.ID != expectedID {
 		return nil, fmt.Errorf("account profile does not match the authenticated token")
 	}
 	return &info, nil
+}
+
+var accountResponseKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_]{1,40}$`)
+
+// describeAccountResponse summarises an account response for diagnostics:
+// status, media type, body size and the names of its top-level JSON fields.
+// Field values, free text and headers other than the media type are never
+// included, so the result is safe to log.
+func describeAccountResponse(statusCode int, contentType string, body []byte) string {
+	mediaType := strings.ToLower(strings.TrimSpace(strings.SplitN(contentType, ";", 2)[0]))
+	if mediaType == "" {
+		mediaType = "unknown"
+	}
+	summary := fmt.Sprintf("status=%d type=%s bytes=%d", statusCode, mediaType, len(body))
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(body, &fields) != nil {
+		return summary + " json=false"
+	}
+	keys := make([]string, 0, len(fields))
+	for key := range fields {
+		if accountResponseKeyPattern.MatchString(key) {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	if len(keys) > 30 {
+		keys = keys[:30]
+	}
+	return summary + " json=true keys=" + strings.Join(keys, ",")
 }
 
 func (c *Client) ValidateSession() bool {
