@@ -228,9 +228,12 @@ test.describe("own proxy quota integration", () => {
             ).status,
         ).toBe("paused");
         await page.goto("/monitors");
-        await expect(page.getByText("Own proxies:")).toBeVisible();
+        // Scope to the page content: a second, hidden copy of the summary can
+        // exist outside it, which breaks strict-mode text locators.
+        const content = page.locator("#dashboard-content");
+        await expect(content.getByText("Own proxies:")).toBeVisible();
         await expect(
-            page.getByText(/Limit reached. New own proxy monitors/),
+            content.getByText(/Limit reached. New own proxy monitors/),
         ).toBeVisible();
         await page.screenshot({
             path: "test-results/own-proxy-member.png",
@@ -238,7 +241,7 @@ test.describe("own proxy quota integration", () => {
         });
         await page.setViewportSize({ width: 390, height: 844 });
         await expect(page.locator("aside")).not.toBeInViewport();
-        await expect(page.getByText("Own proxies:")).toBeVisible();
+        await expect(content.getByText("Own proxies:")).toBeVisible();
         await page.screenshot({
             path: "test-results/own-proxy-member-mobile.png",
         });
