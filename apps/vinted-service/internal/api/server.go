@@ -2170,7 +2170,13 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	inbox, err := client.GetInbox(perPage)
+	cursor := r.URL.Query().Get("cursor")
+	if cursor != "" && !vinted.ValidInboxCursor(cursor) {
+		writeError(w, "invalid cursor", 400)
+		return
+	}
+
+	inbox, err := client.GetInbox(perPage, cursor)
 	if err != nil {
 		writeMessagingError(w, "fetch inbox", err)
 		return
@@ -2189,6 +2195,8 @@ func writeMessagingError(w http.ResponseWriter, action string, err error) {
 	switch {
 	case errors.Is(err, vinted.ErrInvalidConversationID):
 		writeError(w, "invalid conversation id", http.StatusBadRequest)
+	case errors.Is(err, vinted.ErrInvalidInboxCursor):
+		writeError(w, "invalid cursor", http.StatusBadRequest)
 	case vinted.UpstreamStatus(err) == http.StatusTooManyRequests:
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
 			"error": "Vinted messaging is temporarily rate limited.",
@@ -2491,11 +2499,11 @@ func (s *Server) handleSendOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.ItemID == 0 {
+	if req.ItemID <= 0 {
 		writeError(w, "item_id is required", 400)
 		return
 	}
-	if req.SellerID == 0 {
+	if req.SellerID <= 0 {
 		writeError(w, "seller_id is required", 400)
 		return
 	}
@@ -2506,15 +2514,55 @@ func (s *Server) handleSendOffer(w http.ResponseWriter, r *http.Request) {
 	if req.Currency == "" {
 		req.Currency = "EUR" // default
 	}
+	if !vinted.ValidOffer(req.Price, req.Currency) {
+		writeError(w, "price must be a decimal with at most two decimal places and currency a three-letter code", 400)
+		return
+	}
 
 	if err := client.SendOffer(req.ItemID, req.SellerID, req.Price, req.Currency); err != nil {
-		writeError(w, err.Error(), 502)
+		s.persistSessionIfChanged(sess, client.GetSession(), false)
+		writeSendOfferError(w, err)
 		return
 	}
 
 	s.persistIfRefreshed(sess, client)
 
 	writeJSON(w, 200, map[string]interface{}{"status": "sent", "item_id": req.ItemID, "price": req.Price})
+}
+
+// writeSendOfferError keeps an unconfirmed offer distinct from a failed
+// start. The offer request is never retried; only Vinted's error enum is
+// passed on, never its free text.
+func writeSendOfferError(w http.ResponseWriter, err error) {
+	if errors.Is(err, vinted.ErrInvalidOffer) {
+		writeError(w, "invalid offer", http.StatusBadRequest)
+		return
+	}
+	var unconfirmed *vinted.OfferNotConfirmedError
+	if !errors.As(err, &unconfirmed) {
+		writeMessagingError(w, "send offer", err)
+		return
+	}
+	log.Printf("[server] send offer: offer request not confirmed: %v", unconfirmed.Err)
+	if vinted.UpstreamStatus(err) == http.StatusTooManyRequests {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+			"error": "Vinted rate limited the offer; no offer was confirmed.",
+			"code":  "vinted_rate_limited",
+		})
+		return
+	}
+	body := map[string]string{
+		"error": "Vinted did not confirm the offer.",
+		"code":  "vinted_offer_not_confirmed",
+	}
+	if unconfirmed.ConversationID != "" {
+		body["conversation_id"] = unconfirmed.ConversationID
+	}
+	var upstream *vinted.UpstreamHTTPError
+	if errors.As(err, &upstream) && upstream.MessageCode != "" {
+		body["vinted_code"] = upstream.MessageCode
+	}
+	writeJSON(w, http.StatusBadGateway, body)
 }
 
 // refreshFailureMessage returns a message without storage or transport

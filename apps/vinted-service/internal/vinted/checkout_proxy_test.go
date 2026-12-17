@@ -75,8 +75,8 @@ func TestCheckoutChainUsesAuthenticatedProxyWithoutDirectFallback(t *testing.T) 
 				}
 				w.Header().Set("Content-Type", "application/json")
 				switch r.Method + " " + r.URL.Path {
-				case "POST /api/v2/conversations":
-					fmt.Fprint(w, `{"conversation":{"transaction":{"id":77}}}`)
+				case "POST /messaging/main/inquiries":
+					fmt.Fprint(w, `{"conversation_id":"0b7e6f4e-3a1d-4c55-9a2b-6f1e2d3c4b5a","inquiry_id":"synthetic-inquiry","transaction_id":"77"}`)
 				case "POST /api/v2/purchases/checkout/build":
 					json.NewEncoder(w).Encode(build)
 				case "PUT /api/v2/purchases/synthetic-purchase/checkout":

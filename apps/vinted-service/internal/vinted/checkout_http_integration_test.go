@@ -100,8 +100,8 @@ func TestFullCheckoutOverHTTP(t *testing.T) {
 					t.Error("checkout request was not JSON")
 				}
 				switch r.Method + " " + r.URL.Path {
-				case "POST /api/v2/conversations":
-					fmt.Fprint(w, `{"conversation":{"transaction":{"id":77}}}`)
+				case "POST /messaging/main/inquiries":
+					fmt.Fprint(w, `{"conversation_id":"0b7e6f4e-3a1d-4c55-9a2b-6f1e2d3c4b5a","inquiry_id":"synthetic-inquiry","transaction_id":"77"}`)
 				case "POST /api/v2/purchases/checkout/build":
 					_ = json.NewEncoder(w).Encode(build)
 				case "PUT /api/v2/purchases/synthetic-purchase/checkout":
@@ -147,7 +147,7 @@ func TestFullCheckoutOverHTTP(t *testing.T) {
 			if err != nil || link.Status != tc.status || len(requests) != tc.count {
 				t.Fatalf("checkout status=%v err=%v requests=%v", link, err, requests)
 			}
-			want := []string{"POST /api/v2/conversations", "POST /api/v2/purchases/checkout/build", "PUT /api/v2/purchases/synthetic-purchase/checkout", "POST /api/v2/purchases/synthetic-purchase/checkout/payment"}
+			want := []string{"POST /messaging/main/inquiries", "POST /api/v2/purchases/checkout/build", "PUT /api/v2/purchases/synthetic-purchase/checkout", "POST /api/v2/purchases/synthetic-purchase/checkout/payment"}
 			if !reflect.DeepEqual(requests, want[:tc.count]) {
 				t.Fatalf("wrong request sequence: %v", requests)
 			}

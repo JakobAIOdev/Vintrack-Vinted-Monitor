@@ -142,7 +142,7 @@ func TestGetInboxReadsTheMessagingAPIAndMapsTheContract(t *testing.T) {
 		"pagination": {"has_next": true, "has_prev": false, "next_cursor": "synthetic-cursor"}
 	}`})
 
-	inbox, err := client.GetInbox(25)
+	inbox, err := client.GetInbox(25, "")
 	if err != nil {
 		t.Fatalf("GetInbox() error = %v", err)
 	}
@@ -190,15 +190,18 @@ func TestGetInboxReadsTheMessagingAPIAndMapsTheContract(t *testing.T) {
 	}
 
 	encoded, _ := json.Marshal(inbox)
-	if strings.Contains(string(encoded), "synthetic-cursor") || strings.Contains(string(encoded), "hidden text") {
-		t.Fatalf("contract leaked hidden content or an unused cursor: %s", encoded)
+	if strings.Contains(string(encoded), "hidden text") {
+		t.Fatalf("contract leaked hidden content: %s", encoded)
+	}
+	if inbox.Pagination.NextCursor != "synthetic-cursor" {
+		t.Fatalf("next_cursor = %q", inbox.Pagination.NextCursor)
 	}
 }
 
 func TestGetInboxBoundsPerPage(t *testing.T) {
 	for _, perPage := range []int{0, -1, 101} {
 		client, fake := messagingClient(messagingFakeResult{status: 200, body: `{"conversations":[],"pagination":{"has_next":false}}`})
-		inbox, err := client.GetInbox(perPage)
+		inbox, err := client.GetInbox(perPage, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -351,7 +354,7 @@ func TestMessagingFailuresAreTypedAndSanitized(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			client, fake := messagingClient(tt.result)
 			client.session.RefreshToken = "synthetic-refresh"
-			_, err := client.GetInbox(20)
+			_, err := client.GetInbox(20, "")
 			if err == nil {
 				t.Fatal("error expected")
 			}
@@ -373,14 +376,14 @@ func TestMessagingFailuresAreTypedAndSanitized(t *testing.T) {
 
 func TestMessagingRejectsOversizedResponses(t *testing.T) {
 	client, _ := messagingClient(messagingFakeResult{status: 200, body: `{"conversations":[` + strings.Repeat(" ", maxMessagingResponseBytes) + `]}`})
-	if _, err := client.GetInbox(20); err == nil || !strings.Contains(err.Error(), "exceeds") {
+	if _, err := client.GetInbox(20, ""); err == nil || !strings.Contains(err.Error(), "exceeds") {
 		t.Fatalf("oversized response error = %v", err)
 	}
 }
 
 func TestMessagingRejectsMalformedPayloads(t *testing.T) {
 	client, _ := messagingClient(messagingFakeResult{status: 200, body: `<html>challenge</html>`})
-	if _, err := client.GetInbox(20); err == nil {
+	if _, err := client.GetInbox(20, ""); err == nil {
 		t.Fatal("malformed inbox accepted")
 	}
 }
@@ -403,7 +406,7 @@ func TestMessagingHostReceivesTheSessionLikeABrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client.shareSessionWithMessagingHost(host)
+	client.shareSessionWithAPIHost(host)
 
 	counts := map[string]int{}
 	values := map[string]string{}
@@ -598,6 +601,65 @@ func TestSendMessageReportsACreatedConversationWhenTheTextFails(t *testing.T) {
 		// The text is never sent a second time, not even after a 401.
 		if len(fake.requests) != 2 {
 			t.Fatalf("HTTP %d: requests = %v", status, requestPaths(fake))
+		}
+	}
+}
+
+func TestGetInboxForwardsTheCursorExactly(t *testing.T) {
+	cursor := "eyJpZCI6IjEyMyJ9+/a_b-c.d=="
+	client, fake := messagingClient(messagingFakeResult{status: 200, body: `{"conversations":[],"pagination":{"has_next":false,"has_prev":true,"next_cursor":"","prev_cursor":"x"}}`})
+	inbox, err := client.GetInbox(25, cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := fake.requests[0]
+	if req.URL.Host != "api.vinted.de" || req.URL.Path != "/messaging/main/inbox" ||
+		req.URL.RawQuery != "next_cursor=eyJpZCI6IjEyMyJ9%2B%2Fa_b-c.d%3D%3D" || req.URL.Query().Get("next_cursor") != cursor || len(req.URL.Query()) != 1 {
+		t.Fatalf("request = %s", req.URL)
+	}
+	if inbox.Pagination.HasNext || inbox.Pagination.NextCursor != "" {
+		t.Fatalf("pagination = %#v", inbox.Pagination)
+	}
+}
+
+func TestGetInboxRejectsInvalidCursorsBeforeAnyRequest(t *testing.T) {
+	for _, cursor := range []string{" ", "a b", "a&per_page=1", "a?b", "a#b", "a%2F", "a\nb", "ü", strings.Repeat("a", 513)} {
+		client, fake := messagingClient()
+		if _, err := client.GetInbox(20, cursor); !errors.Is(err, ErrInvalidInboxCursor) {
+			t.Errorf("cursor %q: err = %v", cursor, err)
+		}
+		if len(fake.requests) != 0 {
+			t.Fatalf("cursor %q sent %d requests", cursor, len(fake.requests))
+		}
+	}
+	if !ValidInboxCursor(strings.Repeat("a", 512)) {
+		t.Fatal("cursor at the length bound rejected")
+	}
+}
+
+func TestGetInboxExposesOnlyAValidNextCursor(t *testing.T) {
+	for _, tc := range []struct {
+		pagination string
+		want       string
+	}{
+		{`{"has_next":true,"next_cursor":"c2Vjb25k"}`, "c2Vjb25k"},
+		{`{"has_next":false,"next_cursor":"c2Vjb25k"}`, ""},
+		{`{"has_next":true,"next_cursor":"bad cursor"}`, ""},
+		{`{"has_next":true,"next_cursor":"` + strings.Repeat("a", 513) + `"}`, ""},
+		{`{"has_next":true,"next_cursor":12345}`, ""},
+		{`{"has_next":true}`, ""},
+	} {
+		client, _ := messagingClient(messagingFakeResult{status: 200, body: `{"conversations":[],"pagination":` + tc.pagination + `}`})
+		inbox, err := client.GetInbox(20, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if inbox.Pagination.NextCursor != tc.want {
+			t.Fatalf("%s: next_cursor = %q, want %q", tc.pagination, inbox.Pagination.NextCursor, tc.want)
+		}
+		encoded, _ := json.Marshal(inbox.Pagination)
+		if tc.want == "" && strings.Contains(string(encoded), "next_cursor") {
+			t.Fatalf("%s: empty cursor exposed: %s", tc.pagination, encoded)
 		}
 	}
 }

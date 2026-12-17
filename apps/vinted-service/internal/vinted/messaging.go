@@ -50,6 +50,23 @@ func messagingAPIHost(domain string) (string, error) {
 	return filterServiceHost(domain), nil
 }
 
+// coreAPIHost is the host the marketplace web app now sends core account API
+// calls to (transactions, offers, checkout build): core.<market>. It is
+// derived only from an allowlisted marketplace domain. The US site keeps its
+// www label on the API host (api.www.vinted.com); its core host was not
+// observed, so US core calls stay on the marketplace host, where they were
+// served before.
+func coreAPIHost(domain string) (string, error) {
+	if !IsSupportedAccountDomain(domain) {
+		return "", errors.New("unsupported Vinted domain")
+	}
+	base := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(domain)), "www.")
+	if base == "vinted.com" {
+		return "www.vinted.com", nil
+	}
+	return "core." + base, nil
+}
+
 // InboxUserPhoto, InboxUser, InboxItemPhoto, InboxConversation and
 // InboxResponse are the service contract for GET /api/messages/inbox.
 type InboxUserPhoto struct {
@@ -76,13 +93,27 @@ type InboxConversation struct {
 	ItemPhotos   []InboxItemPhoto `json:"item_photos"`
 }
 
-// InboxPagination reports only whether Vinted has more conversations. The
-// request parameter for the next cursor has not been observed, so the service
-// serves the newest page only.
+// InboxPagination reports whether Vinted has older conversations and the
+// opaque cursor that loads them. NextCursor is set only with HasNext and only
+// when it passes ValidInboxCursor.
 type InboxPagination struct {
-	HasNext bool `json:"has_next"`
-	PerPage int  `json:"per_page"`
+	HasNext    bool   `json:"has_next"`
+	NextCursor string `json:"next_cursor,omitempty"`
+	PerPage    int    `json:"per_page"`
 }
+
+const maxInboxCursorLength = 512
+
+var inboxCursorPattern = regexp.MustCompile(`^[A-Za-z0-9+/=._-]{1,512}$`)
+
+// ValidInboxCursor reports whether cursor is an opaque inbox cursor of a
+// conservative shape: bounded base64/base64url text with = . - _ only.
+func ValidInboxCursor(cursor string) bool {
+	return len(cursor) <= maxInboxCursorLength && inboxCursorPattern.MatchString(cursor)
+}
+
+// ErrInvalidInboxCursor is returned before any request for a malformed cursor.
+var ErrInvalidInboxCursor = errors.New("invalid inbox cursor")
 
 type InboxResponse struct {
 	Conversations []InboxConversation `json:"conversations"`
@@ -165,7 +196,8 @@ type messagingInboxPayload struct {
 		OppositeUsers []messagingUser `json:"opposite_users"`
 	} `json:"conversations"`
 	Pagination struct {
-		HasNext json.RawMessage `json:"has_next"`
+		HasNext    json.RawMessage `json:"has_next"`
+		NextCursor json.RawMessage `json:"next_cursor"`
 	} `json:"pagination"`
 }
 
@@ -215,6 +247,12 @@ func mapInbox(body []byte, perPage int) (*InboxResponse, error) {
 	inbox := &InboxResponse{
 		Conversations: make([]InboxConversation, 0, len(payload.Conversations)),
 		Pagination:    InboxPagination{HasNext: rawBool(payload.Pagination.HasNext), PerPage: perPage},
+	}
+	if inbox.Pagination.HasNext {
+		var cursor string
+		if json.Unmarshal(payload.Pagination.NextCursor, &cursor) == nil && ValidInboxCursor(cursor) {
+			inbox.Pagination.NextCursor = cursor
+		}
 	}
 	for _, raw := range payload.Conversations {
 		id := rawText(raw.ID)
@@ -476,14 +514,20 @@ func safeImageURL(candidate string) string {
 	return ""
 }
 
-// messagingHeaders describes the request as the marketplace page calling its
-// API host: a different origin on the same site.
-func (c *Client) messagingHeaders(referPath string) http.Header {
-	origin := "https://" + authCookieHost(c.session.Domain)
+// siteAPIHeaders describes the request as the marketplace page calling a
+// Vinted API host: a different origin on the same site, or the marketplace
+// origin itself where the API is still served there.
+func (c *Client) siteAPIHeaders(host, referPath string) http.Header {
+	marketplace := authCookieHost(c.session.Domain)
+	origin := "https://" + marketplace
 	headers := c.apiHeaders()
 	headers.Set("Origin", origin)
 	headers.Set("Referer", origin+referPath)
-	headers.Set("Sec-Fetch-Site", "same-site")
+	if strings.EqualFold(host, marketplace) {
+		headers.Set("Sec-Fetch-Site", "same-origin")
+	} else {
+		headers.Set("Sec-Fetch-Site", "same-site")
+	}
 	return headers
 }
 
@@ -501,4 +545,123 @@ func (e *ConversationCreatedError) Error() string {
 
 func (e *ConversationCreatedError) Unwrap() error {
 	return e.Err
+}
+
+// OfferNotConfirmedError reports that the conversation about an item was
+// opened but Vinted did not confirm the offer request. The request is never
+// retried automatically; Err keeps the typed cause for status mapping.
+type OfferNotConfirmedError struct {
+	ConversationID string
+	Err            error
+}
+
+func (e *OfferNotConfirmedError) Error() string {
+	return fmt.Sprintf("no offer was confirmed by Vinted: %v", e.Err)
+}
+
+func (e *OfferNotConfirmedError) Unwrap() error {
+	return e.Err
+}
+
+// ErrInvalidOffer is returned before any request for an offer whose target,
+// price or currency is malformed.
+var ErrInvalidOffer = errors.New("invalid offer")
+
+var (
+	offerPricePattern    = regexp.MustCompile(`^[0-9]{1,7}(\.[0-9]{1,2})?$`)
+	offerCurrencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
+)
+
+func validateOffer(itemID, sellerID int64, price, currency string) error {
+	if !validInquiryTarget(itemID, sellerID) || !offerPricePattern.MatchString(price) || !offerCurrencyPattern.MatchString(currency) {
+		return ErrInvalidOffer
+	}
+	return nil
+}
+
+// ValidOffer reports whether an offer price and currency have the shape the
+// offer request accepts: a plain decimal with at most two fraction digits and
+// an ISO currency code.
+func ValidOffer(price, currency string) bool {
+	return offerPricePattern.MatchString(price) && offerCurrencyPattern.MatchString(currency)
+}
+
+func validInquiryTarget(itemID, sellerID int64) bool {
+	return itemID > 0 && sellerID > 0 && itemID <= maxCheckoutSafeID && sellerID <= maxCheckoutSafeID
+}
+
+// inquiryResult holds the validated ids of an inquiry answer. An id that is
+// missing or malformed stays empty or zero; callers require what they use.
+type inquiryResult struct {
+	ConversationID string
+	TransactionID  int64
+}
+
+// postInquiry asks the messaging API for the conversation about one item with
+// its seller (POST /messaging/main/inquiries). Vinted answers with the
+// existing conversation when there is one, so repeating it is safe. The ids
+// are sent as strings, as the web app does.
+func (c *Client) postInquiry(step string, itemID, sellerID int64) (inquiryResult, error) {
+	if !validInquiryTarget(itemID, sellerID) {
+		return inquiryResult{}, errors.New("invalid message target")
+	}
+	host, err := messagingAPIHost(c.session.Domain)
+	if err != nil {
+		return inquiryResult{}, err
+	}
+	payload, err := json.Marshal(map[string]interface{}{
+		"item_ids":    []string{strconv.FormatInt(itemID, 10)},
+		"receiver_id": strconv.FormatInt(sellerID, 10),
+	})
+	if err != nil {
+		return inquiryResult{}, fmt.Errorf("encode inquiry: %w", err)
+	}
+	body, err := c.doSiteAPIRequest(host, "POST", step, messagingAPIBasePath+"/inquiries", fmt.Sprintf("/items/%d", itemID), payload, nil)
+	if err != nil {
+		return inquiryResult{}, err
+	}
+	var answer struct {
+		ConversationID json.RawMessage `json:"conversation_id"`
+		TransactionID  json.RawMessage `json:"transaction_id"`
+	}
+	if json.Unmarshal(body, &answer) != nil {
+		return inquiryResult{}, errors.New("parse inquiry response: unexpected shape")
+	}
+	result := inquiryResult{TransactionID: parseSafeID(answer.TransactionID)}
+	if id := rawText(answer.ConversationID); ValidConversationID(id) {
+		result.ConversationID = id
+	}
+	return result, nil
+}
+
+// startTransaction runs the inquiry and requires its transaction id.
+func (c *Client) startTransaction(step string, itemID, sellerID int64) (inquiryResult, error) {
+	inquiry, err := c.postInquiry(step, itemID, sellerID)
+	if err != nil {
+		return inquiryResult{}, err
+	}
+	if inquiry.TransactionID == 0 {
+		return inquiryResult{}, errors.New("inquiry response has no valid transaction id")
+	}
+	return inquiry, nil
+}
+
+// parseSafeID reads a positive id sent as a JSON string or number. Only the
+// canonical decimal form up to 2^53-1 is accepted; anything else is zero.
+func parseSafeID(raw json.RawMessage) int64 {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return 0
+	}
+	text := string(raw)
+	if raw[0] == '"' {
+		if json.Unmarshal(raw, &text) != nil {
+			return 0
+		}
+	}
+	value, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || value <= 0 || value > maxCheckoutSafeID || strconv.FormatInt(value, 10) != text {
+		return 0
+	}
+	return value
 }

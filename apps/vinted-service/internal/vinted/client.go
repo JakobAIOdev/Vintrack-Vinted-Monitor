@@ -1470,70 +1470,19 @@ func readCheckoutResponse(reader io.Reader) ([]byte, error) {
 	return body, nil
 }
 
+// createBuyTransaction opens (or reopens) the conversation about the item
+// through the messaging API's inquiry, as the web app does before checkout,
+// and returns its transaction id. No warmup is made here: the checkout flow
+// owns its session context.
 func (c *Client) createBuyTransaction(itemID, sellerID int64) (int64, error) {
 	if itemID <= 0 || sellerID <= 0 || itemID > maxCheckoutSafeID || sellerID > maxCheckoutSafeID {
 		return 0, fmt.Errorf("invalid buy conversation target")
 	}
-	convoURL := fmt.Sprintf("https://%s/api/v2/conversations", c.session.Domain)
-	payload := map[string]interface{}{
-		"initiator":        "buy",
-		"item_id":          itemID,
-		"opposite_user_id": sellerID,
-	}
-	body, _ := json.Marshal(payload)
-
-	req, err := http.NewRequest("POST", convoURL, strings.NewReader(string(body)))
-	if err != nil {
-		return 0, fmt.Errorf("create buy conversation request: %w", err)
-	}
-	req.Header = c.apiHeadersWithBody()
-	req.Header.Set("Referer", fmt.Sprintf("https://%s/items/%d", c.session.Domain, itemID))
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return 0, newTransportError("buy conversation", err)
-	}
-	defer resp.Body.Close()
-
-	respBody, err := readCheckoutResponse(resp.Body)
+	inquiry, err := c.startTransaction("buy conversation", itemID, sellerID)
 	if err != nil {
 		return 0, err
 	}
-	bodyStr := strings.TrimSpace(string(respBody))
-	log.Printf("[vinted] POST /api/v2/conversations (buy) -> %d", resp.StatusCode)
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return 0, vintedHTTPError("buy conversation", resp.StatusCode, bodyStr)
-	}
-
-	var convoResp struct {
-		Conversation struct {
-			Transaction struct {
-				ID json.RawMessage `json:"id"`
-			} `json:"transaction"`
-		} `json:"conversation"`
-		Transaction struct {
-			ID json.RawMessage `json:"id"`
-		} `json:"transaction"`
-	}
-	if err := json.Unmarshal(respBody, &convoResp); err != nil {
-		return 0, fmt.Errorf("invalid buy conversation response")
-	}
-	id := convoResp.Conversation.Transaction.ID
-	if len(id) == 0 || string(id) == "null" {
-		id = convoResp.Transaction.ID
-	}
-	value := string(id)
-	if strings.HasPrefix(value, "\"") {
-		if err := json.Unmarshal(id, &value); err != nil {
-			return 0, fmt.Errorf("invalid transaction ID in buy conversation response")
-		}
-	}
-	txID, err := strconv.ParseInt(value, 10, 64)
-	if err != nil || txID <= 0 || txID > maxCheckoutSafeID || strconv.FormatInt(txID, 10) != value {
-		return 0, fmt.Errorf("invalid transaction ID in buy conversation response")
-	}
-	return txID, nil
+	return inquiry.TransactionID, nil
 }
 
 type checkoutBuildResult struct {
@@ -1545,39 +1494,26 @@ type checkoutBuildResult struct {
 }
 
 func (c *Client) buildPurchaseCheckout(itemID, transactionID int64, incogniaRequestToken string) (*checkoutBuildResult, error) {
-	buildURL := fmt.Sprintf("https://%s/api/v2/purchases/checkout/build", c.session.Domain)
-	payload := map[string]interface{}{
-		"purchase_items": []map[string]interface{}{
-			{"id": transactionID, "type": "transaction"},
-		},
-	}
-	body, _ := json.Marshal(payload)
-
-	req, err := http.NewRequest("POST", buildURL, strings.NewReader(string(body)))
-	if err != nil {
-		return nil, fmt.Errorf("create checkout build request: %w", err)
-	}
-	req.Header = c.apiHeadersWithBody()
-	req.Header.Set("Referer", fmt.Sprintf("https://%s/items/%d", c.session.Domain, itemID))
-	if incogniaRequestToken != "" {
-		req.Header.Set("X-Incognia-Request-Token", incogniaRequestToken)
-	}
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, newTransportError("checkout build", err)
-	}
-	defer resp.Body.Close()
-
-	respBody, err := readCheckoutResponse(resp.Body)
+	host, err := coreAPIHost(c.session.Domain)
 	if err != nil {
 		return nil, err
 	}
-	bodyStr := strings.TrimSpace(string(respBody))
-	log.Printf("[vinted] POST /api/v2/purchases/checkout/build -> %d", resp.StatusCode)
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, vintedHTTPError("checkout build", resp.StatusCode, bodyStr)
+	payload, err := json.Marshal(map[string]interface{}{
+		"purchase_items": []map[string]interface{}{
+			{"id": transactionID, "type": "transaction"},
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("encode checkout build: %w", err)
+	}
+	var extra http.Header
+	if incogniaRequestToken != "" {
+		extra = http.Header{"X-Incognia-Request-Token": {incogniaRequestToken}}
+	}
+	respBody, err := c.doSiteAPIRequest(host, "POST", "checkout build", "/api/v2/purchases/checkout/build",
+		fmt.Sprintf("/items/%d", itemID), payload, extra)
+	if err != nil {
+		return nil, err
 	}
 
 	var raw map[string]interface{}
@@ -3620,16 +3556,23 @@ func domainForPortal(portal string) string {
 	}
 }
 
-// GetInbox reads the newest page of conversations from the messaging API.
-// Vinted paginates it by cursor; the cursor request parameter has not been
-// observed, so only the first page is served and has_next reports more.
-func (c *Client) GetInbox(perPage int) (*InboxResponse, error) {
+// GetInbox reads one page of conversations from the messaging API. Without
+// a cursor it reads the newest page (per_page as before); with a cursor it
+// asks for the next older page with only next_cursor, as the web app does.
+func (c *Client) GetInbox(perPage int, cursor string) (*InboxResponse, error) {
 	if perPage <= 0 || perPage > maxInboxPerPage {
 		perPage = defaultInboxPerPage
 	}
+	path := fmt.Sprintf("/inbox?per_page=%d", perPage)
+	if cursor != "" {
+		if !ValidInboxCursor(cursor) {
+			return nil, ErrInvalidInboxCursor
+		}
+		path = "/inbox?" + url.Values{"next_cursor": {cursor}}.Encode()
+	}
 	var inbox *InboxResponse
 	err := c.withMessagingAuthRetry("get inbox", func() error {
-		body, err := c.doMessagingRequest("GET", "fetch inbox", fmt.Sprintf("/inbox?per_page=%d", perPage), "/inbox", nil)
+		body, err := c.doMessagingRequest("GET", "fetch inbox", path, "/inbox", nil)
 		if err != nil {
 			return err
 		}
@@ -3710,19 +3653,33 @@ func (c *Client) doMessagingRequest(method, step, path, referPath string, payloa
 	if err := c.WarmUp(); err != nil {
 		log.Printf("[vinted] warmup failed before %s: %v", step, err)
 	}
-	c.shareSessionWithMessagingHost(host)
+	return c.doSiteAPIRequest(host, method, step, messagingAPIBasePath+path, referPath, payload, nil)
+}
+
+// doSiteAPIRequest sends one request from the marketplace page's point of view
+// to a Vinted API host (the messaging or the core host). host must come from
+// messagingAPIHost or coreAPIHost. Redirects are not followed, the response
+// is bounded, and failures become typed, sanitized errors. Neither the request
+// nor the response body is logged.
+func (c *Client) doSiteAPIRequest(host, method, step, path, referPath string, payload []byte, extra http.Header) ([]byte, error) {
+	c.shareSessionWithAPIHost(host)
 
 	var body io.Reader
 	if payload != nil {
 		body = bytes.NewReader(payload)
 	}
-	req, err := http.NewRequest(method, "https://"+host+messagingAPIBasePath+path, body)
+	req, err := http.NewRequest(method, "https://"+host+path, body)
 	if err != nil {
 		return nil, fmt.Errorf("create %s request: %w", step, err)
 	}
-	req.Header = c.messagingHeaders(referPath)
+	req.Header = c.siteAPIHeaders(host, referPath)
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	for name, values := range extra {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
 	}
 
 	wasFollowing := c.httpClient.GetFollowRedirect()
@@ -3742,7 +3699,7 @@ func (c *Client) doMessagingRequest(method, step, path, referPath string, payloa
 	if len(respBody) > maxMessagingResponseBytes {
 		return nil, fmt.Errorf("%s response exceeds %d bytes", step, maxMessagingResponseBytes)
 	}
-	log.Printf("[vinted] %s %s%s -> %d (%d bytes)", method, host, messagingAPIBasePath, resp.StatusCode, len(respBody))
+	log.Printf("[vinted] %s %s (%s) -> %d (%d bytes)", method, host, step, resp.StatusCode, len(respBody))
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return nil, withRetryAfter(vintedHTTPError(step, resp.StatusCode, string(respBody)), resp.Header)
@@ -3750,12 +3707,16 @@ func (c *Client) doMessagingRequest(method, step, path, referPath string, payloa
 	return respBody, nil
 }
 
-// shareSessionWithMessagingHost gives the messaging API host the marketplace
-// session cookies a browser sends there. The auth cookies already reach it
-// through their registrable-domain scope (see injectAuthCookie); the other
+// shareSessionWithAPIHost gives a Vinted API host the marketplace session
+// cookies a browser sends there. The auth cookies already reach it through
+// their registrable-domain scope (see injectAuthCookie); the other
 // marketplace cookies are copied as host-only cookies of the API host, as the
-// filter service hand-off does. The host comes from messagingAPIHost only.
-func (c *Client) shareSessionWithMessagingHost(host string) {
+// filter service hand-off does. The host comes from messagingAPIHost or
+// coreAPIHost only; the marketplace host itself needs no hand-off.
+func (c *Client) shareSessionWithAPIHost(host string) {
+	if strings.EqualFold(host, c.session.Domain) {
+		return
+	}
 	marketplaceURL, err := url.Parse(fmt.Sprintf("https://%s/", c.session.Domain))
 	if err != nil {
 		return
@@ -3808,35 +3769,20 @@ func (c *Client) SendAutomaticMessage(itemID, sellerID int64, message string) er
 	return c.sendFirstMessage(conversationID, message)
 }
 
-// startInquiry asks the messaging API for the conversation about one item
-// with its seller. Vinted answers with the existing conversation when there
-// is one.
+// startInquiry opens (or reopens) the conversation about an item for a
+// message and requires its conversation UUID.
 func (c *Client) startInquiry(itemID, sellerID int64) (string, error) {
-	if itemID <= 0 || sellerID <= 0 {
-		return "", errors.New("invalid message target")
+	if err := c.WarmUp(); err != nil {
+		log.Printf("[vinted] warmup failed before start conversation: %v", err)
 	}
-	payload, err := json.Marshal(map[string]interface{}{
-		"item_ids":    []string{strconv.FormatInt(itemID, 10)},
-		"receiver_id": strconv.FormatInt(sellerID, 10),
-	})
-	if err != nil {
-		return "", fmt.Errorf("encode inquiry: %w", err)
-	}
-	body, err := c.doMessagingRequest("POST", "start conversation", "/inquiries", fmt.Sprintf("/items/%d", itemID), payload)
+	inquiry, err := c.postInquiry("start conversation", itemID, sellerID)
 	if err != nil {
 		return "", err
 	}
-	var inquiry struct {
-		ConversationID json.RawMessage `json:"conversation_id"`
-	}
-	if json.Unmarshal(body, &inquiry) != nil {
-		return "", errors.New("parse inquiry response: unexpected shape")
-	}
-	conversationID := rawText(inquiry.ConversationID)
-	if !ValidConversationID(conversationID) {
+	if inquiry.ConversationID == "" {
 		return "", errors.New("inquiry response has no valid conversation id")
 	}
-	return conversationID, nil
+	return inquiry.ConversationID, nil
 }
 
 // sendFirstMessage posts the text once. A failure is reported as a
@@ -3848,118 +3794,80 @@ func (c *Client) sendFirstMessage(conversationID, message string) error {
 	return nil
 }
 
+// SendOffer opens (or reopens) the conversation about an item and requests
+// an offer on its transaction. Only the inquiry is repeated after a token
+// refresh: it creates nothing new for an existing conversation. The offer
+// request is sent at most once.
 func (c *Client) SendOffer(itemID, sellerID int64, price string, currency string) error {
-	err := c.doSendOffer(itemID, sellerID, price, currency)
-	if err != nil && strings.Contains(err.Error(), "HTTP 401") && c.session.RefreshToken != "" {
-		log.Printf("[vinted] send offer got 401, attempting token refresh...")
-		if refreshErr := c.RefreshAccessToken(); refreshErr != nil {
-			log.Printf("[vinted] token refresh failed: %v", refreshErr)
-			return err
-		}
-		return c.doSendOffer(itemID, sellerID, price, currency)
+	if err := validateOffer(itemID, sellerID, price, currency); err != nil {
+		return err
 	}
-	return err
+	if err := c.WarmUp(); err != nil {
+		log.Printf("[vinted] warmup failed before send offer: %v", err)
+	}
+	var inquiry inquiryResult
+	err := c.withMessagingAuthRetry("start offer conversation", func() error {
+		var err error
+		inquiry, err = c.startTransaction("offer conversation", itemID, sellerID)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return c.requestOffer(itemID, inquiry, price, currency)
 }
 
 // SendAutomaticOffer never repeats a mutation after an upstream failure.
 func (c *Client) SendAutomaticOffer(itemID, sellerID int64, price string, currency string) error {
+	if err := validateOffer(itemID, sellerID, price, currency); err != nil {
+		return err
+	}
 	if err := c.WarmUp(); err != nil {
 		return err
 	}
-	return c.doSendOffer(itemID, sellerID, price, currency)
+	inquiry, err := c.startTransaction("offer conversation", itemID, sellerID)
+	if err != nil {
+		return err
+	}
+	return c.requestOffer(itemID, inquiry, price, currency)
 }
 
-func (c *Client) doSendOffer(itemID, sellerID int64, price string, currency string) error {
-	if err := c.WarmUp(); err != nil {
-		log.Printf("[vinted] warmup failed before send offer: %v", err)
+// requestOffer posts the offer request once on the core host. Any failure,
+// including a lost answer, is an OfferNotConfirmedError.
+func (c *Client) requestOffer(itemID int64, inquiry inquiryResult, price, currency string) error {
+	fail := func(err error) error {
+		return &OfferNotConfirmedError{ConversationID: inquiry.ConversationID, Err: err}
 	}
-
-	convoURL := fmt.Sprintf("https://%s/api/v2/conversations", c.session.Domain)
-	convoPayload := map[string]interface{}{
-		"initiator":        "ask_seller",
-		"item_id":          fmt.Sprintf("%d", itemID),
-		"opposite_user_id": fmt.Sprintf("%d", sellerID),
-	}
-	body, _ := json.Marshal(convoPayload)
-
-	req, err := http.NewRequest("POST", convoURL, strings.NewReader(string(body)))
+	host, err := coreAPIHost(c.session.Domain)
 	if err != nil {
-		return fmt.Errorf("create conversation request: %w", err)
+		return fail(err)
 	}
-	req.Header = c.apiHeadersWithBody()
-
-	resp, err := c.httpClient.Do(req)
+	payload, err := json.Marshal(map[string]interface{}{
+		"offer_request": map[string]string{"currency": currency, "price": price},
+	})
 	if err != nil {
-		return fmt.Errorf("conversation request failed: %w", err)
+		return fail(fmt.Errorf("encode offer request: %w", err))
 	}
-	defer resp.Body.Close()
-
-	respBody, _ := readUpstreamBody(resp.Body)
-	bodyStr := strings.TrimSpace(string(respBody))
-
-	log.Printf("[vinted] POST /api/v2/conversations (for offer context) -> %d", resp.StatusCode)
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("failed to get transaction/conversation context (HTTP %d): %s", resp.StatusCode, truncate(bodyStr, 300))
-	}
-
-	var convoResp struct {
-		Conversation struct {
-			Transaction struct {
-				ID int64 `json:"id"`
-			} `json:"transaction"`
-		} `json:"conversation"`
-	}
-
-	if err := json.Unmarshal(respBody, &convoResp); err != nil {
-		return fmt.Errorf("parse conversation response for tx id: %w", err)
-	}
-
-	txID := convoResp.Conversation.Transaction.ID
-	if txID == 0 {
-		return fmt.Errorf("could not extract transaction ID from conversation response: %.200s", bodyStr)
-	}
-
-	log.Printf("[vinted] found transaction ID %d for offer", txID)
-
-	offerURL := fmt.Sprintf("https://%s/api/v2/transactions/%d/offer_requests", c.session.Domain, txID)
-	offerPayload := map[string]interface{}{
-		"offer_request": map[string]string{
-			"price":    price,
-			"currency": currency,
-		},
-	}
-	offerBody, _ := json.Marshal(offerPayload)
-
-	req2, err := http.NewRequest("POST", offerURL, strings.NewReader(string(offerBody)))
+	body, err := c.doSiteAPIRequest(host, "POST", "offer request",
+		fmt.Sprintf("/api/v2/transactions/%d/offer_requests", inquiry.TransactionID),
+		fmt.Sprintf("/items/%d", itemID), payload, nil)
 	if err != nil {
-		return fmt.Errorf("create offer request: %w", err)
+		return fail(err)
 	}
-	req2.Header = c.apiHeadersWithBody()
-
-	resp2, err := c.httpClient.Do(req2)
-	if err != nil {
-		return fmt.Errorf("offer request failed: %w", err)
+	var answer struct {
+		Code         json.RawMessage `json:"code"`
+		OfferRequest *struct {
+			ID json.RawMessage `json:"id"`
+		} `json:"offer_request"`
 	}
-	defer resp2.Body.Close()
-
-	respBody2, _ := io.ReadAll(resp2.Body)
-	bodyStr2 := strings.TrimSpace(string(respBody2))
-
-	log.Printf("[vinted] POST /api/v2/transactions/%d/offer_requests -> %d", txID, resp2.StatusCode)
-
-	if resp2.StatusCode >= 200 && resp2.StatusCode < 300 {
-		log.Printf("[vinted] offer sent for item %d (price: %s %s)", itemID, price, currency)
-		return nil
+	if json.Unmarshal(body, &answer) != nil {
+		return fail(errors.New("parse offer request response: unexpected shape"))
 	}
-
-	var errResp struct {
-		Message string `json:"message"`
-		Code    int    `json:"code"`
+	if code := bytes.TrimSpace(answer.Code); len(code) > 0 && string(code) != "null" && string(code) != "0" {
+		return fail(errors.New("offer request response reports a non-zero code"))
 	}
-	if err := json.Unmarshal(respBody2, &errResp); err == nil && errResp.Message != "" {
-		return fmt.Errorf("offer failed: %s", errResp.Message)
+	if answer.OfferRequest == nil || parseSafeID(answer.OfferRequest.ID) == 0 {
+		return fail(errors.New("offer request response has no offer request id"))
 	}
-
-	return fmt.Errorf("send offer failed (HTTP %d): %s", resp2.StatusCode, truncate(bodyStr2, 300))
+	return nil
 }

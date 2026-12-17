@@ -621,14 +621,19 @@ paths:
   /api/messages/inbox:
     get:
       tags: [Messages]
-      summary: Read the newest conversations of the user's Vinted inbox
+      summary: Read a page of the user's Vinted inbox
       description: >
         Reads Vinted's messaging API (api.<market>/messaging/main/inbox) and maps
-        it to a stable shape. Vinted paginates the inbox by cursor; only the
-        newest page is served and `pagination.has_next` reports whether Vinted
-        holds more conversations.
+        it to a stable shape. Without `cursor` the newest page is served. Pass
+        `pagination.next_cursor` of a previous answer as `cursor` to load the
+        next older page; it is forwarded to Vinted as `next_cursor`.
       parameters:
         - $ref: "#/components/parameters/PerPage"
+        - name: cursor
+          in: query
+          description: Opaque cursor from `pagination.next_cursor`. Malformed cursors are rejected with 400 before Vinted is asked.
+          schema:
+            $ref: "#/components/schemas/InboxCursor"
       responses:
         "200":
           description: Newest inbox conversations.
@@ -767,6 +772,14 @@ paths:
     post:
       tags: [Offers]
       summary: Send a Vinted item offer
+      description: >
+        Opens (or reopens) the conversation about the item through Vinted's
+        messaging API (api.<market>/messaging/main/inquiries), then requests the
+        offer on its transaction (core.<market>/api/v2/transactions/{id}/offer_requests).
+        The offer request is sent at most once and never retried. If it fails
+        or is not confirmed, the answer carries code `vinted_offer_not_confirmed`
+        (502) or `vinted_rate_limited` (503); only Vinted's error enum is passed
+        on, as `vinted_code`.
       requestBody:
         required: true
         content:
@@ -775,7 +788,7 @@ paths:
               $ref: "#/components/schemas/SendOfferRequest"
       responses:
         "200":
-          description: Offer sent.
+          description: Offer confirmed by Vinted.
           content:
             application/json:
               schema:
@@ -785,7 +798,15 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "502":
-          $ref: "#/components/responses/UpstreamError"
+          description: >
+            Vinted refused or failed the request. With code
+            `vinted_offer_not_confirmed`, no offer was confirmed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/MessagingRateLimited"
 components:
   securitySchemes:
     InternalUserHeader:
@@ -1202,6 +1223,11 @@ components:
       type: string
       format: uuid
       pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    InboxCursor:
+      type: string
+      minLength: 1
+      maxLength: 512
+      pattern: "^[A-Za-z0-9+/=._-]{1,512}$"
     InboxUser:
       type: object
       required: [login]
@@ -1259,6 +1285,10 @@ components:
           properties:
             has_next:
               type: boolean
+            next_cursor:
+              description: Present only when has_next is true and Vinted's cursor is well-formed.
+              allOf:
+                - $ref: "#/components/schemas/InboxCursor"
             per_page:
               type: integer
     ConversationMessage:
@@ -1361,14 +1391,18 @@ components:
         item_id:
           type: integer
           format: int64
+          minimum: 1
         seller_id:
           type: integer
           format: int64
+          minimum: 1
         price:
           type: string
+          pattern: "^[0-9]{1,7}(\\.[0-9]{1,2})?$"
           example: "12.50"
         currency:
           type: string
+          pattern: "^[A-Z]{3}$"
           default: EUR
     OfferActionResponse:
       type: object

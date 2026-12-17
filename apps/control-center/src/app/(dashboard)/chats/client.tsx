@@ -34,7 +34,7 @@ type InboxConversation = {
 
 type InboxPagination = {
     has_next: boolean;
-    per_page: number;
+    next_cursor: string | null;
 };
 
 type ChatOffer = {
@@ -66,6 +66,19 @@ type ThreadMeta = {
 type JsonRecord = Record<string, unknown>;
 
 const INBOX_PAGE_SIZE = 25;
+
+function readInboxPagination(value: unknown): InboxPagination | null {
+    const record = asRecord(value);
+    if (!record) {
+        return null;
+    }
+    const hasNext = Boolean(record.has_next);
+    const cursor = toStringValue(record.next_cursor);
+    return {
+        has_next: hasNext,
+        next_cursor: hasNext && cursor ? cursor : null,
+    };
+}
 
 function toNumber(value: unknown): number | null {
     if (typeof value === "number" && Number.isFinite(value)) {
@@ -243,6 +256,7 @@ export function ChatsClient() {
     >(null);
     const [replies, setReplies] = useState<ChatReply[]>([]);
     const [inboxLoading, setInboxLoading] = useState(true);
+    const [olderLoading, setOlderLoading] = useState(false);
     const [threadLoading, setThreadLoading] = useState(false);
     const [sending, setSending] = useState(false);
     const [message, setMessage] = useState("");
@@ -284,16 +298,7 @@ export function ChatsClient() {
                 : [];
             setConversations(nextConversations);
 
-            if (data.pagination) {
-                setPagination({
-                    has_next: Boolean(data.pagination.has_next),
-                    per_page: Number(
-                        data.pagination.per_page || INBOX_PAGE_SIZE,
-                    ),
-                });
-            } else {
-                setPagination(null);
-            }
+            setPagination(readInboxPagination(data.pagination));
 
             if (nextConversations.length === 0) {
                 setSelectedConversationId(null);
@@ -323,6 +328,50 @@ export function ChatsClient() {
             setInboxLoading(false);
         }
     }, []);
+
+    // Appends the next older page; the selection and loaded chats stay.
+    const loadOlderInbox = useCallback(async () => {
+        const cursor = pagination?.next_cursor;
+        if (!cursor || olderLoading) {
+            return;
+        }
+        setOlderLoading(true);
+        try {
+            const params = new URLSearchParams({
+                per_page: String(INBOX_PAGE_SIZE),
+                cursor,
+            });
+            const res = await fetch(`/api/messages/inbox?${params}`, {
+                cache: "no-store",
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(
+                    data.error || `Failed to load older chats (${res.status})`,
+                );
+            }
+            const older: InboxConversation[] = Array.isArray(data.conversations)
+                ? data.conversations
+                : [];
+            setConversations((current) => {
+                const known = new Set(current.map((item) => item.id));
+                return [
+                    ...current,
+                    ...older.filter((item) => !known.has(item.id)),
+                ];
+            });
+            setPagination(readInboxPagination(data.pagination));
+        } catch (error) {
+            console.error(error);
+            toast.error(
+                error instanceof Error
+                    ? error.message
+                    : "Failed to load older chats",
+            );
+        } finally {
+            setOlderLoading(false);
+        }
+    }, [olderLoading, pagination?.next_cursor]);
 
     const fetchConversation = useCallback(async (conversationId: string) => {
         setThreadLoading(true);
@@ -509,7 +558,7 @@ export function ChatsClient() {
                             <p className="text-sm font-semibold">Inbox</p>
                             <p className="text-muted-foreground text-xs">
                                 {conversationCountLabel}{" "}
-                                {pagination?.has_next ? "newest" : "total"}
+                                {pagination?.has_next ? "loaded" : "total"}
                             </p>
                         </div>
                         {unreadCount > 0 && (
@@ -636,10 +685,23 @@ export function ChatsClient() {
                         )}
                     </div>
 
-                    {pagination?.has_next && (
-                        <div className="border-border/70 text-muted-foreground flex h-14 shrink-0 items-center justify-center border-t px-4 text-center text-[11px] leading-4">
-                            Showing your {conversations.length} newest chats.
-                            Older chats stay available on Vinted.
+                    {pagination?.has_next && pagination.next_cursor && (
+                        <div className="border-border/70 flex h-14 shrink-0 items-center justify-center border-t px-3">
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => void loadOlderInbox()}
+                                disabled={olderLoading || inboxLoading}
+                                aria-busy={olderLoading}
+                                className="gap-1.5 text-xs"
+                            >
+                                {olderLoading && (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                )}
+                                {olderLoading
+                                    ? "Loading older chats…"
+                                    : "Load older chats"}
+                            </Button>
                         </div>
                     )}
                 </aside>

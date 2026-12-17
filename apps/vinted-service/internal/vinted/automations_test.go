@@ -5,13 +5,10 @@ import (
 	"testing"
 )
 
-// firstStepAnswer is the synthetic answer to the step that opens the
-// conversation: the legacy conversation for offers, the inquiry for messages.
-func firstStepAnswer(kind string) fakeHTTPResult {
-	if kind == "message" {
-		return fakeHTTPResult{status: 200, body: `{"conversation_id":"0b7e6f4e-3a1d-4c55-9a2b-6f1e2d3c4b5a","inquiry_id":"1","transaction_id":"2"}`}
-	}
-	return fakeHTTPResult{status: 200, body: `{"conversation":{"id":10,"transaction":{"id":20}}}`}
+// firstStepAnswer is the synthetic answer to the inquiry that opens the
+// conversation for both messages and offers.
+func firstStepAnswer(string) fakeHTTPResult {
+	return fakeHTTPResult{status: 200, body: `{"conversation_id":"0b7e6f4e-3a1d-4c55-9a2b-6f1e2d3c4b5a","inquiry_id":"1","transaction_id":"2"}`}
 }
 
 func TestAutomaticMutationsNeverRetryUnauthorizedOrLostResponse(t *testing.T) {
@@ -55,7 +52,11 @@ func TestAutomaticMutationsStopAfterConversationFailure(t *testing.T) {
 
 func TestAutomaticMutationsSuccessfulPayloads(t *testing.T) {
 	for _, kind := range []string{"offer", "message"} {
-		client, transport := testClient(firstStepAnswer(kind), fakeHTTPResult{status: 200, body: `{}`})
+		second := fakeHTTPResult{status: 200, body: `{}`}
+		if kind == "offer" {
+			second.body = `{"code":0,"offer_request":{"id":31,"currency":"EUR","offer":null,"price":{"amount":"10.0","currency_code":"EUR"},"status":10,"transaction_id":2}}`
+		}
+		client, transport := testClient(firstStepAnswer(kind), second)
 		client.warmedUp = true
 		var err error
 		if kind == "offer" {
