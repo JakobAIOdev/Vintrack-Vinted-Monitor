@@ -2163,13 +2163,6 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page := 1
-	if raw := strings.TrimSpace(r.URL.Query().Get("page")); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
-			page = parsed
-		}
-	}
-
 	perPage := 20
 	if raw := strings.TrimSpace(r.URL.Query().Get("per_page")); raw != "" {
 		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed <= 100 {
@@ -2177,14 +2170,46 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	inbox, err := client.GetInbox(page, perPage)
+	inbox, err := client.GetInbox(perPage)
 	if err != nil {
-		writeError(w, "failed to fetch inbox: "+err.Error(), 502)
+		writeMessagingError(w, "fetch inbox", err)
 		return
 	}
 
 	s.persistIfRefreshed(sess, client)
 	writeJSON(w, 200, inbox)
+}
+
+// writeMessagingError answers a failed messaging request with a fixed,
+// sanitized message. It never changes the linked session's status: the
+// messaging API host is new and a refusal there is not proof that the
+// session itself expired.
+func writeMessagingError(w http.ResponseWriter, action string, err error) {
+	log.Printf("[server] %s failed: %v", action, err)
+	switch {
+	case errors.Is(err, vinted.ErrInvalidConversationID):
+		writeError(w, "invalid conversation id", http.StatusBadRequest)
+	case vinted.UpstreamStatus(err) == http.StatusTooManyRequests:
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+			"error": "Vinted messaging is temporarily rate limited.",
+			"code":  "vinted_rate_limited",
+		})
+	case vinted.UpstreamStatus(err) == http.StatusNotFound && (action == "fetch conversation" || action == "send reply"):
+		writeJSON(w, http.StatusNotFound, map[string]string{
+			"error": "This Vinted conversation was not found.",
+			"code":  "vinted_conversation_not_found",
+		})
+	case vinted.UpstreamStatus(err) == http.StatusUnauthorized || vinted.UpstreamStatus(err) == http.StatusForbidden:
+		writeJSON(w, http.StatusBadGateway, map[string]string{
+			"error": "Vinted refused the messaging request for the linked session.",
+			"code":  "vinted_messaging_rejected",
+		})
+	default:
+		writeJSON(w, http.StatusBadGateway, map[string]string{
+			"error": "Vinted messaging is temporarily unavailable.",
+			"code":  "vinted_messaging_unavailable",
+		})
+	}
 }
 
 func (s *Server) handleNotifications(w http.ResponseWriter, r *http.Request) {
@@ -2254,36 +2279,22 @@ func (s *Server) handleConversationReplies(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	conversationID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || conversationID == 0 {
+	conversationID := r.PathValue("id")
+	if !vinted.ValidConversationID(conversationID) {
 		writeError(w, "invalid conversation id", 400)
 		return
 	}
 
-	page := 1
-	if raw := strings.TrimSpace(r.URL.Query().Get("page")); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
-			page = parsed
-		}
-	}
-
-	perPage := 100
-	if raw := strings.TrimSpace(r.URL.Query().Get("per_page")); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed <= 200 {
-			perPage = parsed
-		}
-	}
-
-	payload, err := client.GetConversationReplies(conversationID, page, perPage)
+	detail, err := client.GetConversation(conversationID)
 	if err != nil {
-		writeError(w, "failed to fetch conversation replies: "+err.Error(), 502)
+		writeMessagingError(w, "fetch conversation", err)
 		return
 	}
 
-	payload["current_user_id"] = sess.VintedUserID
+	detail.CurrentUserID = sess.VintedUserID
 
 	s.persistIfRefreshed(sess, client)
-	writeJSON(w, 200, payload)
+	writeJSON(w, 200, detail)
 }
 
 func (s *Server) persistIfRefreshed(original *session.VintedSession, client *vinted.Client) {
@@ -2362,7 +2373,7 @@ type sendMessageRequest struct {
 }
 
 type replyToConversationRequest struct {
-	ConversationID int64  `json:"conversation_id"`
+	ConversationID string `json:"conversation_id"`
 	Message        string `json:"message"`
 }
 
@@ -2378,11 +2389,11 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.ItemID == 0 {
+	if req.ItemID <= 0 {
 		writeError(w, "item_id is required", 400)
 		return
 	}
-	if req.SellerID == 0 {
+	if req.SellerID <= 0 {
 		writeError(w, "seller_id is required", 400)
 		return
 	}
@@ -2396,14 +2407,32 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := client.SendMessage(req.ItemID, req.SellerID, msg); err != nil {
-		writeError(w, "send message failed: "+err.Error(), 502)
+	conversationID, err := client.SendMessage(req.ItemID, req.SellerID, msg)
+	if err != nil {
+		s.persistSessionIfChanged(sess, client.GetSession(), false)
+		writeSendMessageError(w, err)
 		return
 	}
 
 	s.persistIfRefreshed(sess, client)
+	writeJSON(w, 200, map[string]interface{}{"status": "sent", "item_id": req.ItemID, "conversation_id": conversationID})
+}
 
-	writeJSON(w, 200, map[string]interface{}{"status": "sent", "item_id": req.ItemID})
+// writeSendMessageError keeps a created conversation distinct from a failed
+// start: the conversation exists, the text was not sent and is not retried,
+// so the member decides whether to send it again.
+func writeSendMessageError(w http.ResponseWriter, err error) {
+	var created *vinted.ConversationCreatedError
+	if errors.As(err, &created) {
+		log.Printf("[server] send message: conversation created, first message failed: %v", created.Err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{
+			"error":           "The Vinted conversation was created, but the message was not sent.",
+			"code":            "vinted_message_not_sent",
+			"conversation_id": created.ConversationID,
+		})
+		return
+	}
+	writeMessagingError(w, "send message", err)
 }
 
 func (s *Server) handleReplyToConversation(w http.ResponseWriter, r *http.Request) {
@@ -2418,8 +2447,8 @@ func (s *Server) handleReplyToConversation(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if req.ConversationID == 0 {
-		writeError(w, "conversation_id is required", 400)
+	if !vinted.ValidConversationID(req.ConversationID) {
+		writeError(w, "conversation_id must be a conversation UUID", 400)
 		return
 	}
 
@@ -2434,7 +2463,7 @@ func (s *Server) handleReplyToConversation(w http.ResponseWriter, r *http.Reques
 	}
 
 	if err := client.ReplyToConversation(req.ConversationID, msg); err != nil {
-		writeError(w, "send reply failed: "+err.Error(), 502)
+		writeMessagingError(w, "send reply", err)
 		return
 	}
 
