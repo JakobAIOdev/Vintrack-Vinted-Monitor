@@ -12,7 +12,7 @@ import (
 
 func checkoutResults() []fakeHTTPResult {
 	return []fakeHTTPResult{
-		{status: 200, body: `{"conversation":{"transaction":{"id":77}}}`},
+		{status: 200, body: `{"conversation_id":"0b7e6f4e-3a1d-4c55-9a2b-6f1e2d3c4b5a","inquiry_id":"synthetic-inquiry","transaction_id":"77"}`},
 		{status: 200, body: `{"purchase":{"id":"synthetic-purchase"},"checksum":"synthetic-checksum"}`},
 		{status: 200, body: `{}`},
 	}

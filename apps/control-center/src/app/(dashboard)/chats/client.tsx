@@ -5,8 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
     ArrowLeft,
-    ChevronLeft,
-    ChevronRight,
     HandCoins,
     Inbox,
     Loader2,
@@ -21,7 +19,7 @@ import { useVintedAccount } from "@/components/account-provider";
 import { cn } from "@/lib/utils";
 
 type InboxConversation = {
-    id: number;
+    id: string;
     item_count?: number;
     description?: string;
     unread?: boolean;
@@ -31,24 +29,31 @@ type InboxConversation = {
         login?: string;
         photo?: { url?: string | null } | null;
     } | null;
-    item_photos?: Array<{ id?: number; url?: string | null }> | null;
+    item_photos?: Array<{ url?: string | null }> | null;
 };
 
 type InboxPagination = {
-    current_page: number;
-    total_pages: number;
-    total_entries: number;
+    has_next: boolean;
+    next_cursor: string | null;
+};
+
+type ChatOffer = {
+    price: string | null;
+    status: string;
+    statusTitle: string;
 };
 
 type ChatReply = {
     id: string;
+    kind: "message" | "offer" | "status";
     body: string;
     createdAt: string | null;
     userId: number | null;
-    login: string;
-    avatarUrl: string | null;
     isOwn: boolean;
     isSystem: boolean;
+    isHidden: boolean;
+    photos: string[];
+    offer: ChatOffer | null;
 };
 
 type ThreadMeta = {
@@ -59,6 +64,21 @@ type ThreadMeta = {
 };
 
 type JsonRecord = Record<string, unknown>;
+
+const INBOX_PAGE_SIZE = 25;
+
+function readInboxPagination(value: unknown): InboxPagination | null {
+    const record = asRecord(value);
+    if (!record) {
+        return null;
+    }
+    const hasNext = Boolean(record.has_next);
+    const cursor = toStringValue(record.next_cursor);
+    return {
+        has_next: hasNext,
+        next_cursor: hasNext && cursor ? cursor : null,
+    };
+}
 
 function toNumber(value: unknown): number | null {
     if (typeof value === "number" && Number.isFinite(value)) {
@@ -82,93 +102,52 @@ function asRecord(value: unknown): JsonRecord | null {
     return value as JsonRecord;
 }
 
-function pickReplyArray(payload: unknown): unknown[] {
-    const root = asRecord(payload);
-    const conversation = asRecord(root?.conversation);
-    const data = asRecord(root?.data);
-
-    const candidates = [
-        conversation?.messages,
-        root?.replies,
-        root?.messages,
-        root?.conversation_messages,
-        conversation?.replies,
-        data?.replies,
-        data?.messages,
-    ];
-
-    const found = candidates.find(Array.isArray);
-    return Array.isArray(found) ? found : [];
-}
-
+// Reads the conversation contract served by vinted-service
+// (GET /api/messages/conversations/{id}).
 function normalizeReplies(payload: unknown): ChatReply[] {
     const root = asRecord(payload);
     const currentUserId = toNumber(root?.current_user_id);
+    const messages = Array.isArray(root?.messages) ? root.messages : [];
 
-    return pickReplyArray(payload)
+    return messages
         .map((raw: unknown, index: number): ChatReply | null => {
-            const rawRecord = asRecord(raw);
-            const entity = asRecord(rawRecord?.entity);
-            const replyRecord = asRecord(rawRecord?.reply);
-            const user =
-                asRecord(rawRecord?.user) ??
-                asRecord(rawRecord?.sender) ??
-                asRecord(rawRecord?.author) ??
-                asRecord(replyRecord?.user);
-            const userPhoto = asRecord(user?.photo);
-            const userAvatar = asRecord(user?.avatar);
-            const userId =
-                toNumber(user?.id) ??
-                toNumber(entity?.user_id) ??
-                toNumber(rawRecord?.user_id) ??
-                toNumber(rawRecord?.sender_id) ??
-                toNumber(rawRecord?.author_id);
-            const body =
-                toStringValue(entity?.body) ||
-                toStringValue(rawRecord?.body) ||
-                toStringValue(rawRecord?.message) ||
-                toStringValue(rawRecord?.text) ||
-                toStringValue(rawRecord?.content) ||
-                toStringValue(replyRecord?.body);
-
-            const createdAt =
-                toStringValue(rawRecord?.created_at_ts) ||
-                toStringValue(rawRecord?.created_at) ||
-                toStringValue(rawRecord?.updated_at) ||
-                toStringValue(rawRecord?.sent_at) ||
-                null;
-
-            const login =
-                toStringValue(user?.login) ||
-                toStringValue(user?.name) ||
-                (userId === currentUserId ? "You" : "Vinted user");
-
-            const avatarUrl =
-                toStringValue(userPhoto?.url) ||
-                toStringValue(userAvatar?.url) ||
-                null;
-
-            const id =
-                toStringValue(entity?.id) ||
-                toStringValue(rawRecord?.id) ||
-                toStringValue(rawRecord?.uuid) ||
-                `${userId ?? "reply"}-${createdAt ?? index}`;
-
-            if (!body && !rawRecord?.is_system && !rawRecord?.system_message) {
+            const record = asRecord(raw);
+            if (!record) {
                 return null;
             }
+            const kind =
+                record.kind === "offer" || record.kind === "status"
+                    ? record.kind
+                    : "message";
+            const userId = toNumber(record.user_id);
+            const offerRecord = asRecord(record.offer);
+            const photos = (Array.isArray(record.photos) ? record.photos : [])
+                .map((photo: unknown) => toStringValue(asRecord(photo)?.url))
+                .filter((url: string) => url.startsWith("https://"));
+            const createdAt = toStringValue(record.created_at) || null;
 
             return {
-                id,
-                body: body || "System message",
+                id:
+                    toStringValue(record.id) ||
+                    `${kind}-${createdAt ?? "reply"}-${index}`,
+                kind,
+                body: toStringValue(record.body),
                 createdAt,
                 userId,
-                login,
-                avatarUrl,
-                isOwn: currentUserId !== null && userId === currentUserId,
-                isSystem: Boolean(
-                    rawRecord?.is_system || rawRecord?.system_message,
-                ),
+                isOwn:
+                    currentUserId !== null &&
+                    userId !== null &&
+                    userId === currentUserId,
+                isSystem: Boolean(record.is_system),
+                isHidden: Boolean(record.is_hidden),
+                photos,
+                offer: offerRecord
+                    ? {
+                          price: toStringValue(offerRecord.price) || null,
+                          status: toStringValue(offerRecord.status),
+                          statusTitle: toStringValue(offerRecord.status_title),
+                      }
+                    : null,
             };
         })
         .filter((reply): reply is ChatReply => Boolean(reply))
@@ -196,27 +175,19 @@ function classifyOfferState(text: string): ThreadMeta["kind"] {
     return "info";
 }
 
-function extractThreadMeta(payload: unknown): ThreadMeta | null {
-    const root = asRecord(payload);
-    const conversation = asRecord(root?.conversation);
-    const transaction = asRecord(conversation?.transaction);
-    const offerPrice = asRecord(transaction?.offer_price);
-    const subtitle = toStringValue(conversation?.subtitle);
-    const amount = toStringValue(offerPrice?.amount);
-    const currency = toStringValue(offerPrice?.currency_code);
-
-    const description =
-        subtitle ||
-        (amount ? `Offer in this thread: ${amount} ${currency}` : "");
-    if (!description && !amount) {
+// The newest offer in the thread decides the summary card.
+function extractThreadMeta(replies: ChatReply[]): ThreadMeta | null {
+    const latestOffer = [...replies]
+        .reverse()
+        .find((reply) => reply.kind === "offer" && reply.offer);
+    if (!latestOffer?.offer) {
         return null;
     }
 
-    const kind = classifyOfferState(description);
-
-    if (kind === "info" && !amount) {
-        return null;
-    }
+    const { price, status, statusTitle } = latestOffer.offer;
+    const stateText = statusTitle || status;
+    const classified = classifyOfferState(stateText);
+    const kind = classified === "info" ? "offer" : classified;
 
     return {
         kind,
@@ -228,9 +199,24 @@ function extractThreadMeta(payload: unknown): ThreadMeta | null {
                   : kind === "counter"
                     ? "Counter Offer"
                     : "Offer Activity",
-        description,
-        amount: amount ? `${amount} ${currency}`.trim() : null,
+        description:
+            statusTitle ||
+            (price ? `Offer in this thread: ${price}` : "Offer in this thread"),
+        amount: price,
     };
+}
+
+function replyText(reply: ChatReply): string {
+    if (reply.isHidden) {
+        return "Vinted hid this message.";
+    }
+    if (reply.body) {
+        return reply.body;
+    }
+    if (reply.offer) {
+        return reply.offer.price ? `Offer: ${reply.offer.price}` : "Offer";
+    }
+    return "";
 }
 
 function formatThreadTime(value?: string | null) {
@@ -265,18 +251,19 @@ export function ChatsClient() {
     const { linked, loading: accountLoading } = useVintedAccount();
     const [conversations, setConversations] = useState<InboxConversation[]>([]);
     const [pagination, setPagination] = useState<InboxPagination | null>(null);
-    const [page, setPage] = useState(1);
     const [selectedConversationId, setSelectedConversationId] = useState<
-        number | null
+        string | null
     >(null);
     const [replies, setReplies] = useState<ChatReply[]>([]);
     const [inboxLoading, setInboxLoading] = useState(true);
+    const [olderLoading, setOlderLoading] = useState(false);
     const [threadLoading, setThreadLoading] = useState(false);
     const [sending, setSending] = useState(false);
     const [message, setMessage] = useState("");
     const [threadMeta, setThreadMeta] = useState<ThreadMeta | null>(null);
+    const [allowReply, setAllowReply] = useState(true);
     const [mobileThreadOpen, setMobileThreadOpen] = useState(false);
-    const selectedConversationIdRef = useRef<number | null>(null);
+    const selectedConversationIdRef = useRef<string | null>(null);
 
     const selectedConversation = useMemo(
         () =>
@@ -290,82 +277,107 @@ export function ChatsClient() {
         selectedConversationIdRef.current = selectedConversationId;
     }, [selectedConversationId]);
 
-    const fetchInbox = useCallback(
-        async (pageNum: number, keepSelection = true) => {
-            setInboxLoading(true);
-            try {
-                const res = await fetch(
-                    `/api/messages/inbox?page=${pageNum}&per_page=25`,
-                    {
-                        cache: "no-store",
-                    },
+    const fetchInbox = useCallback(async (keepSelection = true) => {
+        setInboxLoading(true);
+        try {
+            const res = await fetch(
+                `/api/messages/inbox?per_page=${INBOX_PAGE_SIZE}`,
+                {
+                    cache: "no-store",
+                },
+            );
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(
+                    data.error || `Failed to load inbox (${res.status})`,
                 );
-                const data = await res.json();
-                if (!res.ok) {
-                    throw new Error(
-                        data.error || `Failed to load inbox (${res.status})`,
-                    );
-                }
-
-                const nextConversations = Array.isArray(data.conversations)
-                    ? data.conversations
-                    : [];
-                setConversations(nextConversations);
-
-                if (data.pagination) {
-                    setPagination({
-                        current_page: Number(
-                            data.pagination.current_page || pageNum,
-                        ),
-                        total_pages: Number(data.pagination.total_pages || 1),
-                        total_entries: Number(
-                            data.pagination.total_entries ||
-                                nextConversations.length,
-                        ),
-                    });
-                } else {
-                    setPagination(null);
-                }
-
-                if (nextConversations.length === 0) {
-                    setSelectedConversationId(null);
-                    setMobileThreadOpen(false);
-                    setReplies([]);
-                    return;
-                }
-
-                const currentSelection = selectedConversationIdRef.current;
-                if (
-                    keepSelection &&
-                    currentSelection &&
-                    nextConversations.some(
-                        (item: InboxConversation) =>
-                            item.id === currentSelection,
-                    )
-                ) {
-                    return;
-                }
-
-                setSelectedConversationId(nextConversations[0].id);
-            } catch (error) {
-                console.error(error);
-                toast.error(
-                    error instanceof Error
-                        ? error.message
-                        : "Failed to load chats",
-                );
-            } finally {
-                setInboxLoading(false);
             }
-        },
-        [],
-    );
 
-    const fetchConversation = useCallback(async (conversationId: number) => {
+            const nextConversations = Array.isArray(data.conversations)
+                ? data.conversations
+                : [];
+            setConversations(nextConversations);
+
+            setPagination(readInboxPagination(data.pagination));
+
+            if (nextConversations.length === 0) {
+                setSelectedConversationId(null);
+                setMobileThreadOpen(false);
+                setReplies([]);
+                return;
+            }
+
+            const currentSelection = selectedConversationIdRef.current;
+            if (
+                keepSelection &&
+                currentSelection &&
+                nextConversations.some(
+                    (item: InboxConversation) => item.id === currentSelection,
+                )
+            ) {
+                return;
+            }
+
+            setSelectedConversationId(nextConversations[0].id);
+        } catch (error) {
+            console.error(error);
+            toast.error(
+                error instanceof Error ? error.message : "Failed to load chats",
+            );
+        } finally {
+            setInboxLoading(false);
+        }
+    }, []);
+
+    // Appends the next older page; the selection and loaded chats stay.
+    const loadOlderInbox = useCallback(async () => {
+        const cursor = pagination?.next_cursor;
+        if (!cursor || olderLoading) {
+            return;
+        }
+        setOlderLoading(true);
+        try {
+            const params = new URLSearchParams({
+                per_page: String(INBOX_PAGE_SIZE),
+                cursor,
+            });
+            const res = await fetch(`/api/messages/inbox?${params}`, {
+                cache: "no-store",
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(
+                    data.error || `Failed to load older chats (${res.status})`,
+                );
+            }
+            const older: InboxConversation[] = Array.isArray(data.conversations)
+                ? data.conversations
+                : [];
+            setConversations((current) => {
+                const known = new Set(current.map((item) => item.id));
+                return [
+                    ...current,
+                    ...older.filter((item) => !known.has(item.id)),
+                ];
+            });
+            setPagination(readInboxPagination(data.pagination));
+        } catch (error) {
+            console.error(error);
+            toast.error(
+                error instanceof Error
+                    ? error.message
+                    : "Failed to load older chats",
+            );
+        } finally {
+            setOlderLoading(false);
+        }
+    }, [olderLoading, pagination?.next_cursor]);
+
+    const fetchConversation = useCallback(async (conversationId: string) => {
         setThreadLoading(true);
         try {
             const res = await fetch(
-                `/api/messages/conversations/${conversationId}?page=1&per_page=100`,
+                `/api/messages/conversations/${encodeURIComponent(conversationId)}`,
                 {
                     cache: "no-store",
                 },
@@ -377,12 +389,15 @@ export function ChatsClient() {
                 );
             }
 
-            setThreadMeta(extractThreadMeta(data));
-            setReplies(normalizeReplies(data));
+            const nextReplies = normalizeReplies(data);
+            setReplies(nextReplies);
+            setThreadMeta(extractThreadMeta(nextReplies));
+            setAllowReply(data?.conversation?.allow_reply !== false);
         } catch (error) {
             console.error(error);
             setThreadMeta(null);
             setReplies([]);
+            setAllowReply(true);
             toast.error(
                 error instanceof Error ? error.message : "Failed to load chat",
             );
@@ -393,9 +408,9 @@ export function ChatsClient() {
 
     useEffect(() => {
         if (linked) {
-            void fetchInbox(page, false);
+            void fetchInbox(false);
         }
-    }, [fetchInbox, linked, page]);
+    }, [fetchInbox, linked]);
 
     useEffect(() => {
         if (selectedConversationId) {
@@ -439,7 +454,7 @@ export function ChatsClient() {
             setMessage("");
             await Promise.all([
                 fetchConversation(selectedConversationId),
-                fetchInbox(page),
+                fetchInbox(),
             ]);
             toast.success("Reply sent");
         } catch (error) {
@@ -455,6 +470,9 @@ export function ChatsClient() {
     const unreadCount = conversations.filter(
         (conversation) => conversation.unread,
     ).length;
+    const selectedLogin =
+        selectedConversation?.opposite_user?.login || "Vinted user";
+    const conversationCountLabel = `${conversations.length}${pagination?.has_next ? "+" : ""}`;
     const selectedImageUrl =
         selectedConversation?.item_photos?.[0]?.url ||
         selectedConversation?.opposite_user?.photo?.url ||
@@ -506,14 +524,14 @@ export function ChatsClient() {
                     </h1>
                     <p className="text-muted-foreground mt-0.5 text-sm">
                         {pagination
-                            ? `${pagination.total_entries} conversation${pagination.total_entries === 1 ? "" : "s"} in your Vinted inbox${unreadCount > 0 ? ` · ${unreadCount} unread` : ""}.`
+                            ? `${conversationCountLabel} conversation${conversations.length === 1 && !pagination.has_next ? "" : "s"} in your Vinted inbox${unreadCount > 0 ? ` · ${unreadCount} unread` : ""}.`
                             : "Read and reply to your Vinted conversations."}
                     </p>
                 </div>
                 <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => void fetchInbox(page)}
+                    onClick={() => void fetchInbox()}
                     aria-label="Refresh inbox"
                     disabled={inboxLoading}
                     className="shrink-0 gap-1.5"
@@ -539,9 +557,8 @@ export function ChatsClient() {
                         <div>
                             <p className="text-sm font-semibold">Inbox</p>
                             <p className="text-muted-foreground text-xs">
-                                {pagination?.total_entries ??
-                                    conversations.length}{" "}
-                                total
+                                {conversationCountLabel}{" "}
+                                {pagination?.has_next ? "loaded" : "total"}
                             </p>
                         </div>
                         {unreadCount > 0 && (
@@ -668,42 +685,22 @@ export function ChatsClient() {
                         )}
                     </div>
 
-                    {pagination && pagination.total_pages > 1 && (
-                        <div className="border-border/70 flex h-14 shrink-0 items-center justify-between border-t px-3">
+                    {pagination?.has_next && pagination.next_cursor && (
+                        <div className="border-border/70 flex h-14 shrink-0 items-center justify-center border-t px-3">
                             <Button
                                 variant="ghost"
-                                size="icon-sm"
-                                aria-label="Previous inbox page"
-                                onClick={() =>
-                                    setPage((current) =>
-                                        Math.max(1, current - 1),
-                                    )
-                                }
-                                disabled={page <= 1 || inboxLoading}
+                                size="sm"
+                                onClick={() => void loadOlderInbox()}
+                                disabled={olderLoading || inboxLoading}
+                                aria-busy={olderLoading}
+                                className="gap-1.5 text-xs"
                             >
-                                <ChevronLeft className="h-4 w-4" />
-                            </Button>
-                            <span className="text-muted-foreground text-xs">
-                                {page} / {pagination.total_pages}
-                            </span>
-                            <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                aria-label="Next inbox page"
-                                onClick={() =>
-                                    setPage((current) =>
-                                        Math.min(
-                                            pagination.total_pages,
-                                            current + 1,
-                                        ),
-                                    )
-                                }
-                                disabled={
-                                    page >= pagination.total_pages ||
-                                    inboxLoading
-                                }
-                            >
-                                <ChevronRight className="h-4 w-4" />
+                                {olderLoading && (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                )}
+                                {olderLoading
+                                    ? "Loading older chats…"
+                                    : "Load older chats"}
                             </Button>
                         </div>
                     )}
@@ -862,7 +859,7 @@ export function ChatsClient() {
                                                         <span className="text-muted-foreground font-medium">
                                                             {reply.isOwn
                                                                 ? "You"
-                                                                : reply.login}
+                                                                : selectedLogin}
                                                         </span>
                                                         {reply.createdAt && (
                                                             <span className="text-muted-foreground/70">
@@ -883,9 +880,60 @@ export function ChatsClient() {
                                                               : "border-border/70 bg-background rounded-2xl rounded-bl-md border",
                                                     )}
                                                 >
-                                                    <p className="wrap-break-words whitespace-pre-wrap">
-                                                        {reply.body}
-                                                    </p>
+                                                    {replyText(reply) && (
+                                                        <p
+                                                            className={cn(
+                                                                "wrap-break-words whitespace-pre-wrap",
+                                                                reply.isHidden &&
+                                                                    "italic opacity-80",
+                                                            )}
+                                                        >
+                                                            {replyText(reply)}
+                                                        </p>
+                                                    )}
+                                                    {reply.offer &&
+                                                        reply.body && (
+                                                            <p className="mt-1 text-xs font-medium opacity-80">
+                                                                {[
+                                                                    reply.offer
+                                                                        .price,
+                                                                    reply.offer
+                                                                        .statusTitle,
+                                                                ]
+                                                                    .filter(
+                                                                        Boolean,
+                                                                    )
+                                                                    .join(
+                                                                        " · ",
+                                                                    )}
+                                                            </p>
+                                                        )}
+                                                    {reply.photos.length >
+                                                        0 && (
+                                                        <div
+                                                            className={cn(
+                                                                "flex flex-wrap gap-1.5",
+                                                                replyText(
+                                                                    reply,
+                                                                ) && "mt-2",
+                                                            )}
+                                                        >
+                                                            {reply.photos.map(
+                                                                (url) => (
+                                                                    <img
+                                                                        key={
+                                                                            url
+                                                                        }
+                                                                        src={
+                                                                            url
+                                                                        }
+                                                                        alt="Photo in this message"
+                                                                        className="h-24 w-24 rounded-md object-cover"
+                                                                    />
+                                                                ),
+                                                            )}
+                                                        </div>
+                                                    )}
                                                 </div>
                                             </div>
                                         </div>
@@ -905,6 +953,12 @@ export function ChatsClient() {
                             </div>
 
                             <div className="border-border/70 bg-card shrink-0 border-t p-3 sm:p-4">
+                                {!allowReply && (
+                                    <p className="text-muted-foreground mb-2 text-xs">
+                                        Vinted does not accept replies in this
+                                        conversation.
+                                    </p>
+                                )}
                                 <textarea
                                     value={message}
                                     onChange={(event) =>
@@ -913,6 +967,7 @@ export function ChatsClient() {
                                     aria-label="Write a reply"
                                     placeholder="Write a reply"
                                     rows={2}
+                                    disabled={!allowReply}
                                     className="border-input bg-background placeholder:text-muted-foreground focus:border-ring focus:ring-ring/20 min-h-18 w-full resize-none rounded-lg border px-3 py-2.5 text-sm transition outline-none focus:ring-2"
                                     maxLength={2000}
                                 />
@@ -923,7 +978,11 @@ export function ChatsClient() {
                                     <Button
                                         size="sm"
                                         onClick={() => void handleSendReply()}
-                                        disabled={sending || !message.trim()}
+                                        disabled={
+                                            sending ||
+                                            !allowReply ||
+                                            !message.trim()
+                                        }
                                         className="gap-1.5"
                                         aria-busy={sending}
                                     >

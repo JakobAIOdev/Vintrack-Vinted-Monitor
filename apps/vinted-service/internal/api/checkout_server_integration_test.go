@@ -44,7 +44,7 @@ const (
 	serverCardPreferences     = `{"shipping":"home","payment":"card","autoCheckout":{"warningVersion":2,"currency":"EUR","maxTotalMinor":3000}}`
 	serverPayPalPreferences   = `{"shipping":"home","payment":"paypal","autoCheckout":{"warningVersion":1,"currency":"EUR","maxTotalMinor":3000}}`
 	serverPayPalApproval      = "https://www.paypal.com/checkoutnow?token=synthetic"
-	serverConversationOK      = `{"conversation":{"transaction":{"id":77}}}`
+	serverConversationOK      = `{"conversation_id":"0b7e6f4e-3a1d-4c55-9a2b-6f1e2d3c4b5a","inquiry_id":"synthetic-inquiry","transaction_id":"77"}`
 	serverCardBuild           = `{"purchase":{"id":"synthetic-purchase"},"checksum":"synthetic-build","checkout":{"components":{"payment_method":{"pay_in_methods":[{"payment_method":"credit_card","enabled":true}],"cards":[{"id":"synthetic-card","expired":false}],"selected_payment_method":null},"shipping_address":{"address":{"id":55}},"shipping_pickup_options":{"selected_pickup_option":1},"shipping_pickup_details":{"pickup_details":{"selected_rate_uuid":"synthetic-rate"}},"pay_button_v2":{"payments_available":true,"total":{"price":{"amount":"18.29","currency_code":"EUR"}}},"order_summary_v2":{"deductions":[]}}}}`
 	serverCardQuote           = `{"checksum":"synthetic-final","checkout":{"components":{"payment_method":{"pay_in_methods":[{"payment_method":"credit_card","enabled":true}],"cards":[{"id":"synthetic-card","expired":false}],"selected_payment_method":{"pay_in_method":{"payment_method":"credit_card","enabled":true},"credit_card":{"external_code":"synthetic-card","expired":false}}},"shipping_address":{"address":{"id":55}},"shipping_pickup_options":{"selected_pickup_option":1},"shipping_pickup_details":{"pickup_details":{"selected_rate_uuid":"synthetic-rate"}},"pay_button_v2":{"payments_available":true,"total":{"price":{"amount":"18.29","currency_code":"EUR"}}},"order_summary_v2":{"deductions":[]}}}}`
 	serverPayPalBuild         = `{"purchase":{"id":"synthetic-purchase"},"checkout":{"components":{"payment_method":{"pay_in_methods":[{"code":"MANGOPAY_PAYPAL"}],"selected_payment_method":null},"shipping_address":{"address":{"id":55}},"shipping_pickup_options":{"selected_pickup_option":1},"shipping_pickup_details":{"pickup_details":{"selected_rate_uuid":"synthetic-rate"}},"pay_button_v2":{"payments_available":true}}}}`
@@ -59,7 +59,7 @@ const (
 	serverCooldownSentence    = "wait a minute before using the buy link again"
 	serverRefusedPaymentText  = "refused the payment request"
 	serverUnknownPaymentText  = "could not be verified"
-	serverConversationRequest = "POST /api/v2/conversations"
+	serverConversationRequest = "POST /messaging/main/inquiries"
 	serverBuildRequest        = "POST /api/v2/purchases/checkout/build"
 	serverUpdateRequest       = "PUT /api/v2/purchases/synthetic-purchase/checkout"
 	serverPaymentRequest      = "POST /api/v2/purchases/synthetic-purchase/checkout/payment"
@@ -80,7 +80,7 @@ type serverCheckoutTransport struct {
 	steps      []serverCheckoutStep
 	requests   []string
 	following  int // requests dispatched while redirects would have been followed
-	foreign    int // requests to anything but the linked Vinted domain
+	foreign    int // requests to anything but the linked market's Vinted hosts
 	unexpected int // requests beyond the script
 	follow     bool
 	cookies    []*fhttp.Cookie
@@ -92,7 +92,11 @@ func (s *serverCheckoutTransport) Do(req *fhttp.Request) (*fhttp.Response, error
 	if s.follow {
 		s.following++
 	}
-	if req.URL.Scheme != "https" || req.URL.Host != "www.vinted.de" {
+	switch {
+	case req.URL.Scheme != "https":
+		s.foreign++
+	case req.URL.Host == "www.vinted.de", req.URL.Host == "api.vinted.de", req.URL.Host == "core.vinted.de":
+	default:
 		s.foreign++
 	}
 	if len(s.steps) == 0 {
@@ -521,7 +525,7 @@ func (e *serverCheckoutEnv) finish() {
 		e.t.Errorf("%d checkout requests could have followed a redirect", e.transport.following)
 	}
 	if e.transport.foreign != 0 {
-		e.t.Errorf("%d requests targeted something other than the linked Vinted domain", e.transport.foreign)
+		e.t.Errorf("%d requests targeted something other than the linked market's Vinted hosts", e.transport.foreign)
 	}
 	if e.transport.unexpected != 0 {
 		e.t.Errorf("%d requests were sent beyond the scripted chain", e.transport.unexpected)

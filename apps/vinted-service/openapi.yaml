@@ -621,21 +621,32 @@ paths:
   /api/messages/inbox:
     get:
       tags: [Messages]
-      summary: Proxy the user's Vinted inbox
+      summary: Read a page of the user's Vinted inbox
+      description: >
+        Reads Vinted's messaging API (api.<market>/messaging/main/inbox) and maps
+        it to a stable shape. Without `cursor` the newest page is served. Pass
+        `pagination.next_cursor` of a previous answer as `cursor` to load the
+        next older page; it is forwarded to Vinted as `next_cursor`.
       parameters:
-        - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/PerPage"
+        - name: cursor
+          in: query
+          description: Opaque cursor from `pagination.next_cursor`. Malformed cursors are rejected with 400 before Vinted is asked.
+          schema:
+            $ref: "#/components/schemas/InboxCursor"
       responses:
         "200":
-          description: Raw Vinted inbox payload.
+          description: Newest inbox conversations.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/VintedPassthroughResponse"
+                $ref: "#/components/schemas/InboxResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "502":
           $ref: "#/components/responses/UpstreamError"
+        "503":
+          $ref: "#/components/responses/MessagingRateLimited"
   /api/notifications:
     get:
       tags: [Messages]
@@ -663,39 +674,41 @@ paths:
   /api/messages/conversations/{id}:
     get:
       tags: [Messages]
-      summary: Proxy Vinted conversation replies
+      summary: Read one Vinted conversation and its newest messages
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-            format: int64
-        - $ref: "#/components/parameters/Page"
-        - name: per_page
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 200
-            default: 100
+        - $ref: "#/components/parameters/ConversationId"
       responses:
         "200":
-          description: Raw Vinted conversation payload with current_user_id added.
+          description: Conversation mapped from Vinted's messaging API.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/VintedPassthroughResponse"
+                $ref: "#/components/schemas/ConversationDetail"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No linked account, or Vinted does not know the conversation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "502":
           $ref: "#/components/responses/UpstreamError"
+        "503":
+          $ref: "#/components/responses/MessagingRateLimited"
   /api/messages/send:
     post:
       tags: [Messages]
-      summary: Send an initial Vinted item message
+      summary: Start or reopen the conversation about an item and send the first message
+      description: >
+        Opens the conversation through Vinted's messaging API
+        (api.<market>/messaging/main/inquiries; an existing conversation is
+        returned again), then sends the text once as a reply. The text is never
+        retried automatically. If the conversation was opened but the text was
+        not sent, the 502 answer carries code `vinted_message_not_sent` and the
+        `conversation_id`.
       requestBody:
         required: true
         content:
@@ -708,13 +721,22 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ItemActionResponse"
+                $ref: "#/components/schemas/SendMessageResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "502":
-          $ref: "#/components/responses/UpstreamError"
+          description: >
+            Vinted refused or failed the request. With code
+            `vinted_message_not_sent`, the conversation exists but the message
+            was not sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/MessagingRateLimited"
   /api/messages/reply:
     post:
       tags: [Messages]
@@ -736,12 +758,28 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No linked account, or Vinted does not know the conversation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "502":
           $ref: "#/components/responses/UpstreamError"
+        "503":
+          $ref: "#/components/responses/MessagingRateLimited"
   /api/offers/send:
     post:
       tags: [Offers]
       summary: Send a Vinted item offer
+      description: >
+        Opens (or reopens) the conversation about the item through Vinted's
+        messaging API (api.<market>/messaging/main/inquiries), then requests the
+        offer on its transaction (core.<market>/api/v2/transactions/{id}/offer_requests).
+        The offer request is sent at most once and never retried. If it fails
+        or is not confirmed, the answer carries code `vinted_offer_not_confirmed`
+        (502) or `vinted_rate_limited` (503); only Vinted's error enum is passed
+        on, as `vinted_code`.
       requestBody:
         required: true
         content:
@@ -750,7 +788,7 @@ paths:
               $ref: "#/components/schemas/SendOfferRequest"
       responses:
         "200":
-          description: Offer sent.
+          description: Offer confirmed by Vinted.
           content:
             application/json:
               schema:
@@ -760,7 +798,15 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "502":
-          $ref: "#/components/responses/UpstreamError"
+          description: >
+            Vinted refused or failed the request. With code
+            `vinted_offer_not_confirmed`, no offer was confirmed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/MessagingRateLimited"
 components:
   securitySchemes:
     InternalUserHeader:
@@ -787,6 +833,13 @@ components:
       in: query
       schema:
         type: string
+    ConversationId:
+      name: id
+      in: path
+      required: true
+      description: Vinted messaging conversation UUID.
+      schema:
+        $ref: "#/components/schemas/ConversationId"
     PerPage:
       name: per_page
       in: query
@@ -839,6 +892,12 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
+    MessagingRateLimited:
+      description: Vinted rate limited the messaging request.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
     InternalError:
       description: Internal service error.
       content:
@@ -864,6 +923,8 @@ components:
           type: string
         step:
           type: string
+        conversation_id:
+          $ref: "#/components/schemas/ConversationId"
         vinted_code:
           type: string
         vinted_error:
@@ -1139,6 +1200,17 @@ components:
         item_id:
           type: integer
           format: int64
+    SendMessageResponse:
+      type: object
+      required: [status, item_id, conversation_id]
+      properties:
+        status:
+          type: string
+        item_id:
+          type: integer
+          format: int64
+        conversation_id:
+          $ref: "#/components/schemas/ConversationId"
     ConversationActionResponse:
       type: object
       required: [status, conversation_id]
@@ -1146,6 +1218,144 @@ components:
         status:
           type: string
         conversation_id:
+          $ref: "#/components/schemas/ConversationId"
+    ConversationId:
+      type: string
+      format: uuid
+      pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    InboxCursor:
+      type: string
+      minLength: 1
+      maxLength: 512
+      pattern: "^[A-Za-z0-9+/=._-]{1,512}$"
+    InboxUser:
+      type: object
+      required: [login]
+      properties:
+        id:
+          type: integer
+          format: int64
+        login:
+          type: string
+        photo:
+          type: object
+          properties:
+            url:
+              type: string
+              format: uri
+    InboxPhoto:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri
+    InboxConversation:
+      type: object
+      required: [id, item_count, description, unread, updated_at, opposite_user, item_photos]
+      properties:
+        id:
+          $ref: "#/components/schemas/ConversationId"
+        item_count:
+          type: integer
+        description:
+          type: string
+          description: Last message text, or the first item title when the text is hidden or missing.
+        unread:
+          type: boolean
+        updated_at:
+          type: string
+        opposite_user:
+          $ref: "#/components/schemas/InboxUser"
+        item_photos:
+          type: array
+          items:
+            $ref: "#/components/schemas/InboxPhoto"
+    InboxResponse:
+      type: object
+      required: [conversations, pagination]
+      properties:
+        conversations:
+          type: array
+          items:
+            $ref: "#/components/schemas/InboxConversation"
+        pagination:
+          type: object
+          required: [has_next, per_page]
+          properties:
+            has_next:
+              type: boolean
+            next_cursor:
+              description: Present only when has_next is true and Vinted's cursor is well-formed.
+              allOf:
+                - $ref: "#/components/schemas/InboxCursor"
+            per_page:
+              type: integer
+    ConversationMessage:
+      type: object
+      required: [id, kind, body, is_system]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [message, offer, status]
+        body:
+          type: string
+          description: Message text; for status messages the title or template text only.
+        user_id:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+        is_system:
+          type: boolean
+        is_hidden:
+          type: boolean
+          description: Vinted hid the message content; body is empty.
+        photos:
+          type: array
+          items:
+            $ref: "#/components/schemas/InboxPhoto"
+        offer:
+          type: object
+          properties:
+            price:
+              type: string
+            original_price:
+              type: string
+            status:
+              type: string
+            status_title:
+              type: string
+            title:
+              type: string
+    ConversationDetail:
+      type: object
+      required: [conversation, messages, has_more_messages, current_user_id]
+      properties:
+        conversation:
+          type: object
+          required: [id, allow_reply]
+          properties:
+            id:
+              $ref: "#/components/schemas/ConversationId"
+            legacy_id:
+              type: integer
+              format: int64
+              description: Vinted's former numeric conversation id (core_id_deprecated).
+            allow_reply:
+              type: boolean
+            opposite_user:
+              $ref: "#/components/schemas/InboxUser"
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConversationMessage"
+        has_more_messages:
+          type: boolean
+          description: Vinted holds older messages that are not served.
+        current_user_id:
           type: integer
           format: int64
     SendMessageRequest:
@@ -1155,9 +1365,11 @@ components:
         item_id:
           type: integer
           format: int64
+          minimum: 1
         seller_id:
           type: integer
           format: int64
+          minimum: 1
         message:
           type: string
           minLength: 1
@@ -1167,8 +1379,7 @@ components:
       required: [conversation_id, message]
       properties:
         conversation_id:
-          type: integer
-          format: int64
+          $ref: "#/components/schemas/ConversationId"
         message:
           type: string
           minLength: 1
@@ -1180,14 +1391,18 @@ components:
         item_id:
           type: integer
           format: int64
+          minimum: 1
         seller_id:
           type: integer
           format: int64
+          minimum: 1
         price:
           type: string
+          pattern: "^[0-9]{1,7}(\\.[0-9]{1,2})?$"
           example: "12.50"
         currency:
           type: string
+          pattern: "^[A-Z]{3}$"
           default: EUR
     OfferActionResponse:
       type: object

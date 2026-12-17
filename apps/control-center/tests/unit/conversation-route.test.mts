@@ -39,7 +39,7 @@ class NextResponse extends Response {
     static json = Response.json;
 }
 
-test("conversation route forwards only numeric ids to the account service", async () => {
+test("conversation route forwards only conversation UUIDs to the account service", async () => {
     const forwarded: string[] = [];
     const route = load(
         "../../src/app/api/messages/conversations/[id]/route.ts",
@@ -62,20 +62,23 @@ test("conversation route forwards only numeric ids to the account service", asyn
             { nextUrl: { searchParams: new URLSearchParams("page=2") } },
             { params: Promise.resolve({ id }) },
         );
+    const uuid = "0b7e6f4e-3a1d-4c55-9a2b-6f1e2d3c4b5a";
 
     for (const id of [
         "../../items/checkout-links",
-        "12/../../account/info",
-        "12?x=1",
+        `${uuid}/../../account/info`,
+        `${uuid}?x=1`,
+        `${uuid}/replies`,
         "",
         "abc",
-        "1".repeat(21),
+        "12345",
+        "0b7e6f4e3a1d4c559a2b6f1e2d3c4b5a",
     ])
         assert.equal((await call(id)).status, 400, `id ${JSON.stringify(id)}`);
     assert.equal(forwarded.length, 0);
 
-    assert.equal((await call("12345")).status, 200);
+    assert.equal((await call(uuid)).status, 200);
     assert.deepEqual(forwarded, [
-        "http://localhost:4000/api/messages/conversations/12345?page=2",
+        `http://localhost:4000/api/messages/conversations/${uuid}?page=2`,
     ]);
 });
