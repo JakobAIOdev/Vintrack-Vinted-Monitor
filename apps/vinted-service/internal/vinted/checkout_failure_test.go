@@ -317,10 +317,10 @@ func TestPrepareCheckoutNeverFollowsUpstreamRedirects(t *testing.T) {
 		wantStatus         string
 		wantOriginRequests int
 	}{
-		{"conversation 307", "POST /api/v2/conversations", 307, true, "transaction", "transaction_creating", 1},
-		{"conversation 302", "POST /api/v2/conversations", 302, true, "transaction", "transaction_creating", 1},
-		{"conversation 301", "POST /api/v2/conversations", 301, true, "transaction", "transaction_creating", 1},
-		{"conversation 308", "POST /api/v2/conversations", 308, true, "transaction", "transaction_creating", 1},
+		{"conversation 307", "POST /messaging/main/inquiries", 307, true, "transaction", "transaction_creating", 1},
+		{"conversation 302", "POST /messaging/main/inquiries", 302, true, "transaction", "transaction_creating", 1},
+		{"conversation 301", "POST /messaging/main/inquiries", 301, true, "transaction", "transaction_creating", 1},
+		{"conversation 308", "POST /messaging/main/inquiries", 308, true, "transaction", "transaction_creating", 1},
 		{"build 307", "POST /api/v2/purchases/checkout/build", 307, true, "build", "checkout_building", 2},
 		{"update 307", "PUT /api/v2/purchases/synthetic-purchase/checkout", 307, false, "", "checkout_review_required", 3},
 		{"payment 307", "POST /api/v2/purchases/synthetic-purchase/checkout/payment", 307, false, "", "payment_outcome_unknown", 4},
@@ -347,8 +347,8 @@ func TestPrepareCheckoutNeverFollowsUpstreamRedirects(t *testing.T) {
 				}
 				w.Header().Set("Content-Type", "application/json")
 				switch key {
-				case "POST /api/v2/conversations":
-					fmt.Fprint(w, `{"conversation":{"transaction":{"id":77}}}`)
+				case "POST /messaging/main/inquiries":
+					fmt.Fprint(w, `{"conversation_id":"0b7e6f4e-3a1d-4c55-9a2b-6f1e2d3c4b5a","inquiry_id":"synthetic-inquiry","transaction_id":"77"}`)
 				case "POST /api/v2/purchases/checkout/build":
 					_ = json.NewEncoder(w).Encode(build)
 				case "PUT /api/v2/purchases/synthetic-purchase/checkout":
@@ -366,7 +366,7 @@ func TestPrepareCheckoutNeverFollowsUpstreamRedirects(t *testing.T) {
 				transport := &checkoutFixtureTransport{client: &http.Client{}, jar: jar, origin: originURL, follow: true}
 				return &Client{httpClient: transport, csrfToken: "synthetic-csrf", session: &session.VintedSession{Domain: "www.vinted.de", VintedUserID: 42, AccessToken: "synthetic-access"}}, transport
 			}
-			if tc.redirectAt == "POST /api/v2/conversations" {
+			if tc.redirectAt == "POST /messaging/main/inquiries" {
 				// Control: without the chain's redirect policy this fixture does
 				// follow the redirect, so the assertions below can detect it.
 				control, _ := newClient()

@@ -5,11 +5,17 @@ import (
 	"testing"
 )
 
+// firstStepAnswer is the synthetic answer to the inquiry that opens the
+// conversation for both messages and offers.
+func firstStepAnswer(string) fakeHTTPResult {
+	return fakeHTTPResult{status: 200, body: `{"conversation_id":"0b7e6f4e-3a1d-4c55-9a2b-6f1e2d3c4b5a","inquiry_id":"1","transaction_id":"2"}`}
+}
+
 func TestAutomaticMutationsNeverRetryUnauthorizedOrLostResponse(t *testing.T) {
 	for _, kind := range []string{"offer", "message"} {
 		for _, outcome := range []fakeHTTPResult{{status: 401, body: `{}`}, {status: 429, body: `{}`}, {status: 500, body: `{}`}, {err: errors.New("response lost")}} {
 			t.Run(kind, func(t *testing.T) {
-				client, transport := testClient(fakeHTTPResult{status: 200, body: `{"conversation":{"id":10,"transaction":{"id":20}}}`}, outcome)
+				client, transport := testClient(firstStepAnswer(kind), outcome)
 				client.warmedUp = true
 				client.session.RefreshToken = "synthetic-refresh"
 				var err error
@@ -46,7 +52,11 @@ func TestAutomaticMutationsStopAfterConversationFailure(t *testing.T) {
 
 func TestAutomaticMutationsSuccessfulPayloads(t *testing.T) {
 	for _, kind := range []string{"offer", "message"} {
-		client, transport := testClient(fakeHTTPResult{status: 200, body: `{"conversation":{"id":10,"transaction":{"id":20}}}`}, fakeHTTPResult{status: 200, body: `{}`})
+		second := fakeHTTPResult{status: 200, body: `{}`}
+		if kind == "offer" {
+			second.body = `{"code":0,"offer_request":{"id":31,"currency":"EUR","offer":null,"price":{"amount":"10.0","currency_code":"EUR"},"status":10,"transaction_id":2}}`
+		}
+		client, transport := testClient(firstStepAnswer(kind), second)
 		client.warmedUp = true
 		var err error
 		if kind == "offer" {

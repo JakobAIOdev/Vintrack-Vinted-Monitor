@@ -22,11 +22,11 @@ import (
 
 const (
 	syncWarmupPage    = `<html><head><meta name="csrf-token" content="synthetic-csrf"></head></html>`
-	syncInboxOK       = `{"code":0,"conversations":[],"pagination":{"current_page":1}}`
+	syncAccessOK      = `{"code":0,"user":{"id":42,"login":"synthetic-member"}}`
 	syncProfileOK     = `{"code":0,"user":{"id":42,"login":"synthetic-member"}}`
 	syncInvalidToken  = `{"code":100,"message_code":"invalid_authentication_token"}`
 	syncWarmupRequest = "GET /"
-	syncInboxRequest  = "GET /api/v2/inbox"
+	syncAccessRequest = "GET /api/v2/users/current"
 )
 
 type extensionSyncEnv struct {
@@ -134,15 +134,15 @@ func TestExtensionSyncUndecidedValidationIsNotATokenRejection(t *testing.T) {
 	}{
 		{name: "challenged warmup", reason: "denied", wantSent: []string{syncWarmupRequest},
 			steps: []serverCheckoutStep{{status: http.StatusForbidden, body: serverCaptchaBody}}},
-		{name: "rate-limited validation", reason: "rate_limited", wantSent: []string{syncWarmupRequest, syncInboxRequest},
+		{name: "rate-limited validation", reason: "rate_limited", wantSent: []string{syncWarmupRequest, syncAccessRequest},
 			steps: []serverCheckoutStep{{status: 200, body: syncWarmupPage}, {status: http.StatusTooManyRequests}}},
-		{name: "edge denial", reason: "denied", wantSent: []string{syncWarmupRequest, syncInboxRequest},
+		{name: "edge denial", reason: "denied", wantSent: []string{syncWarmupRequest, syncAccessRequest},
 			steps: []serverCheckoutStep{{status: 200, body: syncWarmupPage}, {status: http.StatusForbidden, body: serverPlainForbiddenPage}}},
-		{name: "API refusal", reason: "denied", wantSent: []string{syncWarmupRequest, syncInboxRequest},
+		{name: "API refusal", reason: "denied", wantSent: []string{syncWarmupRequest, syncAccessRequest},
 			steps: []serverCheckoutStep{{status: 200, body: syncWarmupPage}, {status: http.StatusForbidden, body: serverAPIRefusal}}},
-		{name: "server error", reason: "upstream_error", wantSent: []string{syncWarmupRequest, syncInboxRequest},
+		{name: "server error", reason: "upstream_error", wantSent: []string{syncWarmupRequest, syncAccessRequest},
 			steps: []serverCheckoutStep{{status: 200, body: syncWarmupPage}, {status: http.StatusBadGateway}}},
-		{name: "no answer", reason: "upstream_error", wantSent: []string{syncWarmupRequest, syncInboxRequest},
+		{name: "no answer", reason: "upstream_error", wantSent: []string{syncWarmupRequest, syncAccessRequest},
 			steps: []serverCheckoutStep{{status: 200, body: syncWarmupPage}, {err: errors.New("synthetic: connection reset")}}},
 	}
 	for _, tt := range tests {
@@ -231,7 +231,7 @@ func TestExtensionSyncAcceptedTokenIsStoredAndEndsThePauseHistory(t *testing.T) 
 		t.Fatal(err)
 	}
 	time.Sleep(20 * time.Millisecond)
-	env.transport.script(serverCheckoutStep{status: 200, body: syncWarmupPage}, serverCheckoutStep{status: 200, body: syncInboxOK}, serverCheckoutStep{status: 200, body: syncProfileOK})
+	env.transport.script(serverCheckoutStep{status: 200, body: syncWarmupPage}, serverCheckoutStep{status: 200, body: syncAccessOK}, serverCheckoutStep{status: 200, body: syncProfileOK})
 
 	answer := env.sync("synthetic-renewed")
 	if answer.code != http.StatusOK || answer.fields["status"] != "completed" {

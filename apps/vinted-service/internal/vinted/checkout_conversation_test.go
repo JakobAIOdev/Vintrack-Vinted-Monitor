@@ -8,26 +8,29 @@ import (
 	"vintrack-vinted/internal/session"
 )
 
-func TestBuyConversationUsesObservedNumericTargetShape(t *testing.T) {
-	client, transport := testClient(fakeHTTPResult{status: 200, body: `{"conversation":{"transaction":{"id":77}}}`})
+func TestBuyConversationUsesTheMessagingInquiry(t *testing.T) {
+	client, transport := testClient(fakeHTTPResult{status: 200, body: `{"conversation_id":"0b7e6f4e-3a1d-4c55-9a2b-6f1e2d3c4b5a","inquiry_id":"1","transaction_id":"77"}`})
 	id, err := client.createBuyTransaction(12345678901, 456)
 	if err != nil || id != 77 || len(transport.requests) != 1 {
 		t.Fatalf("unexpected transaction result: %v", err)
 	}
 	req := transport.requests[0]
-	if req.Method != "POST" || req.URL.Path != "/api/v2/conversations" {
-		t.Fatal("wrong conversation endpoint")
+	if req.Method != "POST" || req.URL.Host != "api.vinted.cz" || req.URL.Path != "/messaging/main/inquiries" {
+		t.Fatalf("wrong inquiry endpoint: %s %s", req.Method, req.URL)
+	}
+	if req.Header.Get("Origin") != "https://www.vinted.cz" || req.Header.Get("Referer") != "https://www.vinted.cz/items/12345678901" || req.Header.Get("Sec-Fetch-Site") != "same-site" {
+		t.Fatalf("inquiry headers = %v", req.Header)
 	}
 	body, err := io.ReadAll(req.Body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var payload map[string]interface{}
+	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(body, &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload["initiator"] != "buy" || payload["item_id"] != float64(12345678901) || payload["opposite_user_id"] != float64(456) || len(payload) != 3 {
-		t.Fatal("conversation request did not use numeric target IDs")
+	if string(payload["item_ids"]) != `["12345678901"]` || string(payload["receiver_id"]) != `"456"` || len(payload) != 2 {
+		t.Fatalf("inquiry did not send string target IDs: %s", body)
 	}
 }
 
@@ -36,25 +39,28 @@ func TestBuyConversationAcceptsOnlyExplicitSafeTransactionIDs(t *testing.T) {
 		body string
 		want int64
 	}{
-		{`{"conversation":{"id":999,"transaction":{"id":77}}}`, 77},
-		{`{"transaction":{"id":77}}`, 77},
-		{`{"transaction":{"id":"77"}}`, 77},
-		{`{"transaction":{"id":9007199254740991}}`, maxCheckoutSafeID},
-		{`{"id":77}`, 0},
-		{`{"conversation":{"id":77}}`, 0},
-		{`{"nested":{"transaction":{"id":77}}}`, 0},
-		{`{"conversation":{"transaction":{"id":0}}}`, 0},
-		{`{"transaction":{"id":-1}}`, 0},
-		{`{"transaction":{"id":77.5}}`, 0},
-		{`{"transaction":{"id":9007199254740992}}`, 0},
-		{`{"transaction":{"id":"9007199254740992"}}`, 0},
-		{`{"transaction":{"id":"not-an-id"}}`, 0},
-		{`{"transaction":{"id":"077"}}`, 0},
-		{`{"transaction":{"id":"+77"}}`, 0},
-		{`{"transaction":{"id":true}}`, 0},
-		{`{"transaction":{"id":null}}`, 0},
-		{`{"transaction":{"id":9223372036854775808}}`, 0},
-		{`{"conversation":{"transaction":{"id":-1}},"transaction":{"id":77}}`, 0},
+		{`{"conversation_id":"0b7e6f4e-3a1d-4c55-9a2b-6f1e2d3c4b5a","transaction_id":"77"}`, 77},
+		{`{"transaction_id":77}`, 77},
+		{`{"transaction_id":"9007199254740991"}`, maxCheckoutSafeID},
+		{`{"transaction_id":9007199254740991}`, maxCheckoutSafeID},
+		{`{}`, 0},
+		{`{"conversation_id":"0b7e6f4e-3a1d-4c55-9a2b-6f1e2d3c4b5a"}`, 0},
+		{`{"transaction":{"id":77}}`, 0},
+		{`{"conversation":{"transaction":{"id":77}}}`, 0},
+		{`{"transaction_id":0}`, 0},
+		{`{"transaction_id":"0"}`, 0},
+		{`{"transaction_id":-1}`, 0},
+		{`{"transaction_id":77.5}`, 0},
+		{`{"transaction_id":7.7e1}`, 0},
+		{`{"transaction_id":9007199254740992}`, 0},
+		{`{"transaction_id":"9007199254740992"}`, 0},
+		{`{"transaction_id":"not-an-id"}`, 0},
+		{`{"transaction_id":"077"}`, 0},
+		{`{"transaction_id":"+77"}`, 0},
+		{`{"transaction_id":" 77"}`, 0},
+		{`{"transaction_id":true}`, 0},
+		{`{"transaction_id":null}`, 0},
+		{`{"transaction_id":9223372036854775808}`, 0},
 		{`<html>invalid</html>`, 0},
 	} {
 		t.Run(tc.body, func(t *testing.T) {
@@ -75,7 +81,7 @@ func TestBuyConversationAcceptsOnlyExplicitSafeTransactionIDs(t *testing.T) {
 }
 
 func TestPrepareCheckoutNeverBuildsWithoutVerifiedTransactionID(t *testing.T) {
-	for _, body := range []string{`{"conversation":{"id":77}}`, `{"transaction":{"id":77.5}}`, `{"conversation":{"transaction":{"id":9007199254740992}}}`} {
+	for _, body := range []string{`{"conversation_id":"0b7e6f4e-3a1d-4c55-9a2b-6f1e2d3c4b5a"}`, `{"transaction_id":77.5}`, `{"transaction_id":"9007199254740992"}`} {
 		client, transport := testClient(fakeHTTPResult{status: 200, body: body})
 		var checkpoints []string
 		_, err := client.PrepareCheckout(123, 456, func(link session.CheckoutLink) error { checkpoints = append(checkpoints, link.Status); return nil }, CheckoutPreferences{Shipping: "home", Payment: "paypal"})

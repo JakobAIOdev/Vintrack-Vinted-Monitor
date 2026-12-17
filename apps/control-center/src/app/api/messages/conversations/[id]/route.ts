@@ -3,6 +3,8 @@ import { auth } from "@/auth";
 import { NextRequest, NextResponse } from "next/server";
 
 const API_URL = process.env.VINTED_SERVICE_URL || "http://localhost:4000";
+const CONVERSATION_ID_PATTERN =
+    /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 export async function GET(
     req: NextRequest,
@@ -18,8 +20,9 @@ export async function GET(
 
     const { id } = await params;
     // The id becomes a path segment of an internal request. Next decodes the
-    // dynamic segment, so anything but digits could address another route.
-    if (!/^\d{1,20}$/.test(id)) {
+    // dynamic segment, so anything but a conversation UUID could address
+    // another route.
+    if (!CONVERSATION_ID_PATTERN.test(id)) {
         return NextResponse.json(
             { error: "Invalid conversation id" },
             { status: 400 },

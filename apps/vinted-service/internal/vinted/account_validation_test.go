@@ -20,14 +20,14 @@ func TestAccountValidationRequiresProtectedAccessBeforeProfile(t *testing.T) {
 		if client.ValidateSession() {
 			t.Fatalf("HTTP %d accepted as authenticated", status)
 		}
-		if len(transport.requests) != 2 || transport.requests[1].URL.Path != "/api/v2/inbox" {
+		if len(transport.requests) != 2 || transport.requests[1].URL.Path != "/api/v2/users/current" {
 			t.Fatal("profile fallback or retry followed denied protected access")
 		}
 	}
 }
 
 func TestAccountValidationRejectsInvalidProtectedResponses(t *testing.T) {
-	for _, body := range []string{`{}`, `{"conversations":null,"pagination":{}}`, `{"conversations":[],"pagination":null}`, `{"conversations":[],"pagination":{},"code":99}`, `<html>challenge</html>`, `{"conversations":[],"pagination":[]}`} {
+	for _, body := range []string{`{}`, `{"user":null}`, `{"user":{"id":0,"login":"buyer"}}`, `{"user":{"id":42,"login":" "}}`, `{"code":106,"user":{"id":42,"login":"buyer"}}`, `<html>challenge</html>`, `{"conversations":[],"pagination":{}}`} {
 		client, transport := testClient(fakeHTTPResult{status: 200}, fakeHTTPResult{status: 200, body: body})
 		client.session.AccessToken = validationToken()
 		if client.ValidateSession() || len(transport.requests) != 2 {
@@ -37,7 +37,7 @@ func TestAccountValidationRejectsInvalidProtectedResponses(t *testing.T) {
 }
 
 func TestAccountValidationAcceptsProtectedAccessAndMatchingProfile(t *testing.T) {
-	client, transport := testClient(fakeHTTPResult{status: 200}, fakeHTTPResult{status: 200, body: `{"conversations":[],"pagination":{"current_page":1}}`}, fakeHTTPResult{status: 200, body: `{"user":{"id":42,"login":"synthetic-buyer"}}`})
+	client, transport := testClient(fakeHTTPResult{status: 200}, fakeHTTPResult{status: 200, body: `{"code":0,"user":{"id":42,"login":"synthetic-buyer"}}`}, fakeHTTPResult{status: 200, body: `{"user":{"id":42,"login":"synthetic-buyer"}}`})
 	client.session.AccessToken = validationToken()
 	info, err := client.GetAccountInfo()
 	if err != nil || info.ID != 42 || info.Login != "synthetic-buyer" || len(transport.requests) != 3 {
@@ -58,7 +58,7 @@ func TestAccountValidationAcceptsNumericProfileReputation(t *testing.T) {
 		{"wrapped null", `{"user":{"id":42,"login":"synthetic-buyer","feedback_reputation":null}}`, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			client, transport := testClient(fakeHTTPResult{status: 200}, fakeHTTPResult{status: 200, body: `{"conversations":[],"pagination":{}}`}, fakeHTTPResult{status: 200, body: tc.body})
+			client, transport := testClient(fakeHTTPResult{status: 200}, fakeHTTPResult{status: 200, body: `{"code":0,"user":{"id":42,"login":"synthetic-buyer"}}`}, fakeHTTPResult{status: 200, body: tc.body})
 			client.session.AccessToken = validationToken()
 			info, err := client.GetAccountInfo()
 			if err != nil {
@@ -72,7 +72,7 @@ func TestAccountValidationAcceptsNumericProfileReputation(t *testing.T) {
 }
 
 func TestAccountValidationDoesNotUseClaimsAfterProfileFailure(t *testing.T) {
-	client, transport := testClient(fakeHTTPResult{status: 200}, fakeHTTPResult{status: 200, body: `{"conversations":[],"pagination":{}}`}, fakeHTTPResult{status: 500})
+	client, transport := testClient(fakeHTTPResult{status: 200}, fakeHTTPResult{status: 200, body: `{"code":0,"user":{"id":42,"login":"synthetic-buyer"}}`}, fakeHTTPResult{status: 500})
 	client.session.AccessToken = validationToken()
 	if client.ValidateSession() || len(transport.requests) != 3 {
 		t.Fatal("profile failures became a JWT-only success")
@@ -81,7 +81,7 @@ func TestAccountValidationDoesNotUseClaimsAfterProfileFailure(t *testing.T) {
 
 func TestAccountValidationRejectsIncompleteOrMismatchedProfiles(t *testing.T) {
 	for _, body := range []string{`{}`, `null`, `{"user":{"id":43,"login":"other"}}`, `{"id":42}`, `{"user":{"id":42,"login":"buyer"},"code":99}`, `{"id":42,"login":"buyer","code":1}`, `<html>denied</html>`} {
-		client, transport := testClient(fakeHTTPResult{status: 200}, fakeHTTPResult{status: 200, body: `{"conversations":[],"pagination":{}}`}, fakeHTTPResult{status: 200, body: body})
+		client, transport := testClient(fakeHTTPResult{status: 200}, fakeHTTPResult{status: 200, body: `{"code":0,"user":{"id":42,"login":"synthetic-buyer"}}`}, fakeHTTPResult{status: 200, body: body})
 		client.session.AccessToken = validationToken()
 		if client.ValidateSession() || len(transport.requests) != 3 {
 			t.Fatal("invalid profile accepted or retried")
@@ -98,7 +98,7 @@ func TestAccountValidationCurrentRouteFallbackIsBounded(t *testing.T) {
 		{`{"id":42,"login":"buyer"}`, true},
 		{`{"id":43,"login":"other"}`, false},
 	} {
-		client, transport := testClient(fakeHTTPResult{status: 200}, fakeHTTPResult{status: 200, body: `{"conversations":[],"pagination":{}}`}, fakeHTTPResult{status: 404}, fakeHTTPResult{status: 200, body: tc.body})
+		client, transport := testClient(fakeHTTPResult{status: 200}, fakeHTTPResult{status: 200, body: `{"code":0,"user":{"id":42,"login":"synthetic-buyer"}}`}, fakeHTTPResult{status: 404}, fakeHTTPResult{status: 200, body: tc.body})
 		client.session.AccessToken = validationToken()
 		if client.ValidateSession() != tc.valid || len(transport.requests) != 4 || transport.requests[3].URL.Path != "/api/v2/users/current" {
 			t.Fatal("unexpected compatibility fallback result")
@@ -154,7 +154,7 @@ func TestRefreshRequiresChangedAccessCookie(t *testing.T) {
 }
 
 func TestAccountProfileResponseIsBounded(t *testing.T) {
-	client, transport := testClient(fakeHTTPResult{status: 200}, fakeHTTPResult{status: 200, body: `{"conversations":[],"pagination":{}}`}, fakeHTTPResult{status: 200, body: strings.Repeat("x", maxFilterSearchResponseBytes+1)})
+	client, transport := testClient(fakeHTTPResult{status: 200}, fakeHTTPResult{status: 200, body: `{"code":0,"user":{"id":42,"login":"synthetic-buyer"}}`}, fakeHTTPResult{status: 200, body: strings.Repeat("x", maxFilterSearchResponseBytes+1)})
 	client.session.AccessToken = validationToken()
 	if client.ValidateSession() || len(transport.requests) != 3 {
 		t.Fatal("oversized profile accepted or retried")
