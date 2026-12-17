@@ -68,6 +68,7 @@ const (
 type serverCheckoutStep struct {
 	status int
 	body   string
+	header fhttp.Header
 	err    error
 	before func()
 }
@@ -108,7 +109,11 @@ func (s *serverCheckoutTransport) Do(req *fhttp.Request) (*fhttp.Response, error
 	if step.err != nil {
 		return nil, step.err
 	}
-	return &fhttp.Response{StatusCode: step.status, Header: fhttp.Header{}, Body: io.NopCloser(strings.NewReader(step.body)), Request: req}, nil
+	header := step.header
+	if header == nil {
+		header = fhttp.Header{}
+	}
+	return &fhttp.Response{StatusCode: step.status, Header: header, Body: io.NopCloser(strings.NewReader(step.body)), Request: req}, nil
 }
 
 func (s *serverCheckoutTransport) GetCookies(*url.URL) []*fhttp.Cookie {

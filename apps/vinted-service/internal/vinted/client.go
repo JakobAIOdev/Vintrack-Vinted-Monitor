@@ -78,6 +78,14 @@ func newClient(sess *session.VintedSession, extra []tls_client.HttpClientOption)
 	return &Client{httpClient: httpClient, session: &sessCopy}, nil
 }
 
+// Close releases the client's idle connections. A client is built for one
+// request; without this its keep-alive connections outlive that request.
+func (c *Client) Close() {
+	if closer, ok := c.httpClient.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
+}
+
 func (c *Client) userAgent() string {
 	if strings.TrimSpace(c.session.UserAgent) != "" {
 		return strings.TrimSpace(c.session.UserAgent)
@@ -307,7 +315,7 @@ func (c *Client) warmUpPage(pagePath string, force bool) error {
 		return fmt.Errorf("warmup %s response exceeds %d bytes", pagePath, maxWarmupResponseBytes)
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusBadRequest {
-		return vintedHTTPError("session warmup", resp.StatusCode, string(body))
+		return withRetryAfter(vintedHTTPError("session warmup", resp.StatusCode, string(body)), resp.Header)
 	}
 
 	csrfPatterns := []*regexp.Regexp{
@@ -848,7 +856,7 @@ func (c *Client) validateAccountAccess() error {
 		return fmt.Errorf("account validation response exceeds limit")
 	}
 	if resp.StatusCode != http.StatusOK {
-		return vintedHTTPError("account validation", resp.StatusCode, string(body))
+		return withRetryAfter(vintedHTTPError("account validation", resp.StatusCode, string(body)), resp.Header)
 	}
 	var result struct {
 		Code          int                `json:"code"`
@@ -902,7 +910,7 @@ func (c *Client) getAccountProfile(path string, expectedID int64) (*AccountInfo,
 		return nil, fmt.Errorf("account profile response exceeds limit")
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, vintedHTTPError("account profile", resp.StatusCode, string(body))
+		return nil, withRetryAfter(vintedHTTPError("account profile", resp.StatusCode, string(body)), resp.Header)
 	}
 
 	var wrapper struct {
@@ -2025,6 +2033,9 @@ type UpstreamHTTPError struct {
 	APIError bool
 	// MessageCode is Vinted's error enum from that envelope, never free text.
 	MessageCode string
+	// RetryAfter is the wait Vinted asked for with a rate limit, when the
+	// call site read it. Zero means that none was given.
+	RetryAfter time.Duration
 }
 
 // TransportError means no HTTP answer arrived: the proxy or the network
@@ -2126,6 +2137,44 @@ func UpstreamStatus(err error) int {
 	var payment *PaymentStateError
 	if errors.As(err, &payment) {
 		return payment.StatusCode
+	}
+	return 0
+}
+
+// UpstreamRetryAfter returns the wait Vinted asked for with a rate limit, or
+// zero. Callers bound it themselves.
+func UpstreamRetryAfter(err error) time.Duration {
+	var upstreamErr *UpstreamHTTPError
+	if errors.As(err, &upstreamErr) {
+		return upstreamErr.RetryAfter
+	}
+	return 0
+}
+
+// withRetryAfter records the Retry-After header of a rate-limited response on
+// its error. Other errors pass through unchanged.
+func withRetryAfter(err error, header http.Header) error {
+	var upstreamErr *UpstreamHTTPError
+	if errors.As(err, &upstreamErr) && upstreamErr.StatusCode == http.StatusTooManyRequests {
+		upstreamErr.RetryAfter = parseRetryAfter(header.Get("Retry-After"), time.Now())
+	}
+	return err
+}
+
+// parseRetryAfter reads delay seconds or an HTTP date. Anything else is zero.
+func parseRetryAfter(value string, now time.Time) time.Duration {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0
+	}
+	if seconds, err := strconv.ParseInt(value, 10, 32); err == nil {
+		if seconds <= 0 {
+			return 0
+		}
+		return time.Duration(seconds) * time.Second
+	}
+	if at, err := http.ParseTime(value); err == nil && at.After(now) {
+		return at.Sub(now)
 	}
 	return 0
 }

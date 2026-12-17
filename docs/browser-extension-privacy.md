@@ -98,9 +98,9 @@ preference between the approved Vintrack page and supported Vinted pages. It
 also stores a random, revocable Vintrack browser-link token and local sync state
 required to maintain the connection, plus the user's popup-only or inline
 companion preference. Local maintenance state also includes the linked regional
-domain and cookie-store ID, retry times, and a SHA-256 fingerprint of the last
-successfully synced access token and browser-link token; token fingerprints are
-not sent to Vintrack.
+domain and cookie-store ID, retry and wait times, and a SHA-256 fingerprint of
+the last successfully synced access token and browser-link token, and of the
+last one Vinted rejected; token fingerprints are not sent to Vintrack.
 
 Session renewal uses an existing matching Vinted tab or background requests to
 the supported Vinted origin. Browser-managed cookies accompany those requests;

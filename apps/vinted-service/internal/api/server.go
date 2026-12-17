@@ -27,6 +27,9 @@ type Server struct {
 	// Development only: request checkout connects from this host instead of
 	// the member's proxy group. Never enabled by default.
 	checkoutDevDirect bool
+	// Extension sync validates the browser session with this client. Tests
+	// replace it with a synthetic transport; nil means the real one.
+	newExtensionSyncClient func(*session.VintedSession) (*vinted.Client, error)
 }
 
 // AllowDirectCheckoutForDevelopment makes request checkout skip the member's
@@ -886,6 +889,91 @@ func extensionSyncIsRedundant(existing *session.VintedSession, req extensionSync
 	return age >= 0 && age <= redundantExtensionSyncWindow
 }
 
+// A validation sends up to three requests to Vinted from this server. The
+// budget covers what a member does in a row (link, share the checkout context,
+// repeat once after a rejected token) and stops a browser that syncs in a loop.
+const (
+	extensionSyncValidationLimit  = 3
+	extensionSyncValidationWindow = time.Minute
+)
+
+// First pause after a validation that Vinted did not decide. Repeated pauses
+// double up to the longest one; see session.Manager.PauseExtensionSync.
+const (
+	extensionSyncRateLimitPause = time.Minute
+	extensionSyncDenialPause    = 5 * time.Minute
+	extensionSyncTransientPause = 30 * time.Second
+	extensionSyncLongestPause   = 15 * time.Minute
+)
+
+// extensionSyncPauseFor classifies a failed validation. Only a definitive
+// rejection of the credentials says something about the browser token; it
+// returns an empty reason. A rate limit, a challenge or denial, and a failed
+// or unreadable answer concern this server's request, and return the reason
+// and the first pause before the next one.
+func extensionSyncPauseFor(err error) (string, time.Duration) {
+	status := vinted.UpstreamStatus(err)
+	var authErr *vinted.AuthError
+	switch {
+	case status == http.StatusTooManyRequests:
+		pause := vinted.UpstreamRetryAfter(err)
+		if pause < extensionSyncRateLimitPause {
+			pause = extensionSyncRateLimitPause
+		}
+		if pause > extensionSyncLongestPause {
+			pause = extensionSyncLongestPause
+		}
+		return "rate_limited", pause
+	case errors.As(err, &authErr):
+		return "", 0
+	case vinted.ContextRejected(err) || status == http.StatusForbidden:
+		return "denied", extensionSyncDenialPause
+	case status == http.StatusUnauthorized:
+		return "", 0
+	default:
+		return "upstream_error", extensionSyncTransientPause
+	}
+}
+
+// writeExtensionSyncDeferred answers a sync that was not validated and that
+// the browser cannot repair. The stored session is untouched, and the
+// extension must wait instead of renewing its Vinted token. The message is
+// fixed; upstream text is never returned.
+func writeExtensionSyncDeferred(w http.ResponseWriter, status, reason string, wait time.Duration) {
+	seconds := int((wait + time.Second - 1) / time.Second)
+	if seconds < 1 {
+		seconds = 1
+	}
+	message := "Vinted did not answer the session check. Vintrack will retry later."
+	switch reason {
+	case "rate_limited":
+		message = "Vinted is rate limiting session checks from Vintrack. Vintrack will retry later."
+	case "denied":
+		message = "Vinted declined the session check from the Vintrack server. Vintrack will retry later."
+	case "throttled":
+		message = "This browser session was synced too often. Vintrack will retry shortly."
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(seconds))
+	writeJSON(w, http.StatusServiceUnavailable, map[string]interface{}{
+		"status":              status,
+		"reason":              reason,
+		"retry_after_seconds": seconds,
+		"error":               message,
+	})
+}
+
+// pauseExtensionSync records that Vinted did not decide this validation and
+// answers with the pause before the member's next one.
+func (s *Server) pauseExtensionSync(w http.ResponseWriter, userID, reason string, base time.Duration) {
+	pause, err := s.sessions.PauseExtensionSync(userID, reason, base, extensionSyncLongestPause)
+	if err != nil {
+		log.Printf("[extension-sync] failed to record pause for user %s: %v", userID, err)
+		pause = base
+	}
+	log.Printf("[extension-sync] validation paused for user %s: reason=%s pause=%s", userID, reason, pause.Round(time.Second))
+	writeExtensionSyncDeferred(w, "vinted_unavailable", reason, pause)
+}
+
 func (s *Server) buildLinkedSession(userID string, req linkRequest) (*session.VintedSession, error) {
 	accessToken, refreshToken, cookieHeader, userAgent, err := normalizeBrowserSessionInput(
 		req.AccessToken,
@@ -1288,7 +1376,12 @@ func (s *Server) handleExtensionSyncComplete(w http.ResponseWriter, r *http.Requ
 	if !s.requireFeature(w, link.UserID, "vinted_account") {
 		return
 	}
+	s.completeExtensionSync(w, link, req)
+}
 
+// completeExtensionSync runs a sync for a browser link that was already
+// resolved and authorized.
+func (s *Server) completeExtensionSync(w http.ResponseWriter, link *session.BrowserLink, req extensionSyncCompleteRequest) {
 	incomingDomain := normalizeVintedDomain(req.Domain)
 	existingSession, err := s.sessions.Get(link.UserID)
 	if err != nil {
@@ -1345,18 +1438,57 @@ func (s *Server) handleExtensionSyncComplete(w http.ResponseWriter, r *http.Requ
 
 	req.CheckoutContext.apply(sess)
 
-	client, err := vinted.NewClient(sess)
+	// From here on the sync would ask Vinted. While the member is paused or
+	// over budget it is answered without a client or a request.
+	reason, wait, err := s.sessions.ExtensionSyncPause(link.UserID)
+	if err != nil {
+		writeError(w, "sync throttle unavailable", 500)
+		return
+	}
+	if wait > 0 {
+		writeExtensionSyncDeferred(w, "vinted_unavailable", reason, wait)
+		return
+	}
+	allowed, wait, err := s.sessions.ClaimExtensionSyncValidation(link.UserID, extensionSyncValidationLimit, extensionSyncValidationWindow)
+	if err != nil {
+		writeError(w, "sync throttle unavailable", 500)
+		return
+	}
+	if !allowed {
+		writeExtensionSyncDeferred(w, "sync_throttled", "throttled", wait)
+		return
+	}
+
+	newClient := s.newExtensionSyncClient
+	if newClient == nil {
+		newClient = vinted.NewClient
+	}
+	client, err := newClient(sess)
 	if err != nil {
 		writeError(w, "failed to create client: "+err.Error(), 500)
 		return
 	}
+	defer client.Close()
 
 	if err := client.WarmUp(); err != nil {
 		log.Printf("[extension-sync] warmup warning for user %s: %v", link.UserID, err)
+		if vinted.UpstreamStatus(err) == http.StatusTooManyRequests || vinted.ContextRejected(err) {
+			// A denial is not followed by a second request, and it says
+			// nothing about the token the browser sent.
+			reason, pause := extensionSyncPauseFor(err)
+			s.pauseExtensionSync(w, link.UserID, reason, pause)
+			return
+		}
 	}
 
 	info, err := accountInfoWithRefresh(client)
 	if err != nil {
+		if reason, pause := extensionSyncPauseFor(err); reason != "" {
+			// Vinted did not reject the token, so the browser must not be
+			// told to renew it, and the stored session stays as it is.
+			s.pauseExtensionSync(w, link.UserID, reason, pause)
+			return
+		}
 		if existingSession != nil && existingSession.Status == "active" && !accessTokenExpired(existingSession.AccessToken) {
 			if err := s.sessions.TouchBrowserLink(req.LinkToken); err != nil {
 				log.Printf("[extension-sync] failed to touch browser link for user %s: %v", link.UserID, err)
@@ -1371,6 +1503,9 @@ func (s *Server) handleExtensionSyncComplete(w http.ResponseWriter, r *http.Requ
 		}
 		writeError(w, "invalid browser token sync: "+err.Error(), 401)
 		return
+	}
+	if err := s.sessions.ClearExtensionSyncPause(link.UserID); err != nil {
+		log.Printf("[extension-sync] failed to clear pause for user %s: %v", link.UserID, err)
 	}
 
 	if req.BrowserVintedID > 0 && info.ID != req.BrowserVintedID {

@@ -15,6 +15,9 @@ const STORAGE_KEYS = {
   browserRefreshState: "vintrackBrowserRefreshState",
   syncedSessions: "vintrackSyncedSessions",
   syncReceipts: "vintrackSyncReceipts",
+  // Per session: last sync request, a wait Vintrack asked for and the
+  // fingerprint of a token Vinted rejected. Never a token or cookie value.
+  syncThrottle: "vintrackSyncThrottle",
   // Consent metadata only: version, instance, account id, domain and time.
   checkoutContextGrant: "vintrackCheckoutContextGrant",
   checkoutLinks: "vintrackCheckoutLinks",
@@ -44,7 +47,24 @@ const BROWSER_REFRESH_TIMEOUT_MS = 12000;
 const BROWSER_REFRESH_RETRY_MS = 60 * 1000;
 const BROWSER_REFRESH_MAX_RETRY_MS = 60 * 60 * 1000;
 const BROWSER_REFRESH_ACTION_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+// A renewed token is valid for much longer than this. Needing another one
+// sooner means that renewing does not help, so it is not repeated.
+const BROWSER_REFRESH_MIN_INTERVAL_MS = 10 * 60 * 1000;
+// The renewal rotates the access cookie; the lifecycle that started it syncs
+// the new token itself, so the cookie event must not start another sync.
+const OWN_REFRESH_COOKIE_QUIET_MS = BROWSER_REFRESH_TIMEOUT_MS + 3000;
+// Shortest time between two automatic sync requests for one session,
+// whichever of alarm, tab or cookie event asks.
+const AUTO_SYNC_MIN_INTERVAL_MS = 30 * 1000;
+const DEFERRED_SYNC_DEFAULT_WAIT_MS = 60 * 1000;
+const DEFERRED_SYNC_MAX_WAIT_MS = 30 * 60 * 1000;
 const COMPLETED_SYNC_STATUSES = new Set(["completed", "refreshed"]);
+// Vintrack could not check the token and asks to wait. The token is not known
+// to be invalid, so the browser session must not be renewed for it.
+const DEFERRED_SYNC_STATUSES = new Set([
+  "vinted_unavailable",
+  "sync_throttled",
+]);
 const VINTRACK_APP_ORIGINS = new Set([
   "https://vintrack.jakobaio.dev",
   "http://localhost:3000",
@@ -80,6 +100,7 @@ const isFirefoxExtension = Boolean(
 );
 const inFlightSyncs = new Map();
 const inFlightLifecycles = new Map();
+const ownRefreshQuietUntil = new Map();
 let syncLifecycleTail = Promise.resolve();
 
 function sanitizeDomain(domain) {
@@ -361,6 +382,10 @@ function syncStatusError(
       return "The open Vinted tab is signed in to a different account than the one linked to Vintrack.";
     case "ignored_invalid_browser_session":
       return "Vinted rejected the browser session token. Reload the logged-in Vinted tab and try again.";
+    case "vinted_unavailable":
+      return "Vinted did not answer the session check. Vintrack will retry later.";
+    case "sync_throttled":
+      return "This browser session was synced too often. Vintrack will retry shortly.";
     default:
       return fallback;
   }
@@ -589,16 +614,22 @@ async function refreshVintedBrowserSessions(targets, options = {}) {
   }
   for (const [key, target] of uniqueTargets) {
     const previous = state[key] || {};
+    const sinceRefresh = Date.now() - Number(previous.lastSuccessAt || 0);
     if (
       Number(previous.nextAttemptAt || 0) > Date.now() &&
-      // A user click may retry authentication, but must respect a rate limit.
+      // A user click may retry authentication, but must respect a rate limit
+      // and cannot renew a token that was renewed a moment ago.
       (options.bypassAutoRecoveryCooldown !== true ||
-        previous.statusCode === 429)
+        previous.statusCode === 429 ||
+        (sinceRefresh >= 0 && sinceRefresh < BROWSER_REFRESH_RETRY_MS))
     ) {
       results.push({
         ...target,
         ok: false,
-        reason: "browser-refresh-cooldown",
+        // After a successful renewal the sync result itself says what is wrong.
+        reason: previous.lastSuccessAt
+          ? "browser-refresh-recent"
+          : "browser-refresh-cooldown",
         requiresUserAction: previous.requiresUserAction === true,
         error: previous.error || "Vinted session refresh will retry later.",
       });
@@ -613,6 +644,7 @@ async function refreshVintedBrowserSessions(targets, options = {}) {
     await extensionApi.storage.local.set({
       [STORAGE_KEYS.browserRefreshState]: state,
     });
+    ownRefreshQuietUntil.set(key, Date.now() + OWN_REFRESH_COOKIE_QUIET_MS);
     const before = await extensionApi.cookies.get(
       cookieLookupDetails(target.domain, "access_token_web", target.storeId),
     );
@@ -679,7 +711,11 @@ async function refreshVintedBrowserSessions(targets, options = {}) {
       }
     }
     if (result.ok) {
-      delete state[key];
+      // Keep the time of the renewal: the next automatic one has to wait.
+      state[key] = {
+        lastSuccessAt: Date.now(),
+        nextAttemptAt: Date.now() + BROWSER_REFRESH_MIN_INTERVAL_MS,
+      };
     } else {
       const failures = Math.min(Number(previous.failures || 0) + 1, 7);
       const delay = result.requiresUserAction
@@ -731,6 +767,27 @@ async function persistSyncState(results) {
     ? previous[STORAGE_KEYS.syncedDomains]
     : [];
   const hasSuccessfulSync = successfulDomains.length > 0;
+  const sessionKey = ({ domain, storeId }) =>
+    cookieSyncKey(
+      refreshDomain(domain) || domain,
+      storeId || (isFirefoxExtension ? "firefox-default" : "0"),
+    );
+  const completedKeys = new Set(
+    results.filter(isCompletedSyncResult).map(sessionKey),
+  );
+  // A sync that only had to wait says nothing about its session; it stays linked.
+  const heldKeys = new Set(
+    results.filter((result) => result.held && result.domain).map(sessionKey),
+  );
+  const heldSessions = (
+    Array.isArray(previous[STORAGE_KEYS.syncedSessions])
+      ? previous[STORAGE_KEYS.syncedSessions]
+      : []
+  ).filter(
+    (session) =>
+      heldKeys.has(sessionKey(session)) &&
+      !completedKeys.has(sessionKey(session)),
+  );
 
   await extensionApi.storage.local.set({
     [STORAGE_KEYS.lastSyncAt]: results.some(
@@ -753,10 +810,16 @@ async function persistSyncState(results) {
       ? successfulDomains
       : previousDomains,
     [STORAGE_KEYS.syncedSessions]: hasSuccessfulSync
-      ? results.filter(isCompletedSyncResult).map(({ domain, storeId }) => ({
-          domain,
-          storeId: storeId || (isFirefoxExtension ? "firefox-default" : "0"),
-        }))
+      ? [
+          ...results
+            .filter(isCompletedSyncResult)
+            .map(({ domain, storeId }) => ({
+              domain,
+              storeId:
+                storeId || (isFirefoxExtension ? "firefox-default" : "0"),
+            })),
+          ...heldSessions,
+        ]
       : previous[STORAGE_KEYS.syncedSessions] || [],
   });
 }
@@ -903,6 +966,18 @@ async function collectCheckoutContext(domain, storeId, accessToken, consentVersi
   } };
 }
 
+async function updateSyncThrottle(key, change) {
+  const stored = await extensionApi.storage.local.get(
+    STORAGE_KEYS.syncThrottle,
+  );
+  await extensionApi.storage.local.set({
+    [STORAGE_KEYS.syncThrottle]: {
+      ...(stored[STORAGE_KEYS.syncThrottle] || {}),
+      [key]: change(stored[STORAGE_KEYS.syncThrottle]?.[key] || {}),
+    },
+  });
+}
+
 async function performDomainSync(domain, options = {}) {
   const normalizedDomain = sanitizeDomain(domain);
   const storeId = typeof options.storeId === "string" ? options.storeId : "";
@@ -975,6 +1050,61 @@ async function performDomainSync(domain, options = {}) {
     };
   }
 
+  const throttle = config[STORAGE_KEYS.syncThrottle]?.[receiptKey] || {};
+  const automatic = !options.includeCheckoutContext && !allowAccountSwitch;
+  const deferredFor = Number(throttle.retryAt || 0) - Date.now();
+  if (deferredFor > 0 && deferredFor <= DEFERRED_SYNC_MAX_WAIT_MS) {
+    // Vintrack asked to wait. Asking again earlier cannot succeed.
+    return {
+      ok: false,
+      domain: normalizedDomain,
+      storeId,
+      reason: "sync-deferred",
+      status: throttle.retryStatus || "vinted_unavailable",
+      held: true,
+      retryable: false,
+      error:
+        throttle.retryError ||
+        syncStatusError({ status: "vinted_unavailable" }),
+    };
+  }
+  const sinceRejected = Date.now() - Number(throttle.rejectedAt || 0);
+  if (
+    automatic &&
+    throttle.rejected === fingerprint &&
+    sinceRejected >= 0 &&
+    sinceRejected < SYNC_RECEIPT_TTL_MS
+  ) {
+    // Vinted rejected exactly this token. Only a renewed one is worth sending.
+    return {
+      ok: false,
+      domain: normalizedDomain,
+      storeId,
+      status: "ignored_invalid_browser_session",
+      reason: "ignored_invalid_browser_session",
+      cached: true,
+      retryable: true,
+      error: syncStatusError({ status: "ignored_invalid_browser_session" }),
+    };
+  }
+  const sinceAttempt = Date.now() - Number(throttle.attemptAt || 0);
+  if (
+    automatic &&
+    options.afterBrowserRefresh !== true &&
+    options.skipBackgroundCheckoutContext !== true &&
+    sinceAttempt >= 0 &&
+    sinceAttempt < AUTO_SYNC_MIN_INTERVAL_MS
+  ) {
+    return {
+      ok: false,
+      domain: normalizedDomain,
+      storeId,
+      reason: "sync-interval",
+      held: true,
+      retryable: false,
+    };
+  }
+
   const endpoint = `${vintrackAppOrigin}/api/account/extension-sync/complete`;
   const userAgent = await userAgentForSync();
   let checkoutContext;
@@ -1034,6 +1164,10 @@ async function performDomainSync(domain, options = {}) {
   let response;
   let data = {};
 
+  await updateSyncThrottle(receiptKey, (entry) => ({
+    ...entry,
+    attemptAt: Date.now(),
+  }));
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const controller = new AbortController();
     const timeout = setTimeout(
@@ -1082,7 +1216,11 @@ async function performDomainSync(domain, options = {}) {
       clearTimeout(timeout);
     }
 
-    if (response.ok || (response.status < 500 && response.status !== 429)) {
+    if (
+      response.ok ||
+      (response.status < 500 && response.status !== 429) ||
+      DEFERRED_SYNC_STATUSES.has(data.status)
+    ) {
       break;
     }
     if (attempt === 0) {
@@ -1110,6 +1248,47 @@ async function performDomainSync(domain, options = {}) {
     ) {
       await clearCheckoutContextGrant();
     }
+    if (DEFERRED_SYNC_STATUSES.has(data.status)) {
+      const seconds = Number(data.retry_after_seconds);
+      const wait = Math.min(
+        Math.max(
+          Number.isFinite(seconds) && seconds > 0
+            ? seconds * 1000
+            : DEFERRED_SYNC_DEFAULT_WAIT_MS,
+          AUTO_SYNC_MIN_INTERVAL_MS,
+        ),
+        DEFERRED_SYNC_MAX_WAIT_MS,
+      );
+      const error = syncStatusError(data);
+      await updateSyncThrottle(receiptKey, (entry) => ({
+        ...entry,
+        retryAt: Date.now() + wait,
+        retryStatus: data.status,
+        retryError: error,
+      }));
+      return {
+        ok: false,
+        domain: normalizedDomain,
+        storeId,
+        reason: "sync-deferred",
+        status: data.status,
+        statusCode: response?.status || 0,
+        held: true,
+        // Renewing the Vinted session cannot repair this.
+        retryable: false,
+        error,
+      };
+    }
+    const tokenRejected =
+      response?.status === 401 &&
+      String(data.error || "").startsWith("invalid browser token sync:");
+    if (tokenRejected) {
+      await updateSyncThrottle(receiptKey, (entry) => ({
+        ...entry,
+        rejected: fingerprint,
+        rejectedAt: Date.now(),
+      }));
+    }
     return {
       ok: false,
       domain: normalizedDomain,
@@ -1117,9 +1296,7 @@ async function performDomainSync(domain, options = {}) {
       reason: "server-sync-failed",
       statusCode: response?.status || 0,
       // A Vintrack outage/link failure cannot be repaired by refreshing Vinted.
-      retryable:
-        response?.status === 401 &&
-        String(data.error || "").startsWith("invalid browser token sync:"),
+      retryable: tokenRejected,
       error: syncStatusError(
         data,
         `Sync failed (${response?.status || "network error"})`,
@@ -1138,8 +1315,15 @@ async function performDomainSync(domain, options = {}) {
       ...(latest[STORAGE_KEYS.browserRefreshState] || {}),
     };
     // A fresh accepted token proves that a prior authentication failure recovered.
-    if (refreshState[receiptKey]?.statusCode !== 429)
+    // The wait after a successful renewal stays.
+    if (
+      refreshState[receiptKey]?.statusCode !== 429 &&
+      !refreshState[receiptKey]?.lastSuccessAt
+    )
       delete refreshState[receiptKey];
+    await updateSyncThrottle(receiptKey, (entry) => ({
+      attemptAt: entry.attemptAt,
+    }));
     await extensionApi.storage.local.set({
       [STORAGE_KEYS.browserRefreshState]: refreshState,
       [STORAGE_KEYS.syncReceipts]: {
@@ -1156,6 +1340,13 @@ async function performDomainSync(domain, options = {}) {
         },
       },
     });
+  }
+  if (status === "ignored_invalid_browser_session") {
+    await updateSyncThrottle(receiptKey, (entry) => ({
+      ...entry,
+      rejected: fingerprint,
+      rejectedAt: Date.now(),
+    }));
   }
   const linkedDomain = sanitizeDomain(data.domain || normalizedDomain);
   if (
@@ -1217,6 +1408,7 @@ async function syncDomain(domain, options = {}) {
     allowAccountSwitch: options.allowAccountSwitch === true,
     browserVintedId: options.browserVintedId,
     browserVintedName: options.browserVintedName,
+    afterBrowserRefresh: options.afterBrowserRefresh === true,
   });
   inFlightSyncs.set(key, sync);
   try {
@@ -1228,7 +1420,7 @@ async function syncDomain(domain, options = {}) {
   }
 }
 
-async function syncAllVintedDomains() {
+async function syncAllVintedDomains(options = {}) {
   const config = await getConfig();
   const savedSessions = Array.isArray(config[STORAGE_KEYS.syncedSessions])
     ? config[STORAGE_KEYS.syncedSessions]
@@ -1258,7 +1450,10 @@ async function syncAllVintedDomains() {
   for (const candidate of candidates.values()) {
     try {
       results.push(
-        await syncDomain(candidate.domain, { storeId: candidate.storeId }),
+        await syncDomain(candidate.domain, {
+          storeId: candidate.storeId,
+          afterBrowserRefresh: options.afterBrowserRefresh,
+        }),
       );
     } catch (error) {
       results.push({
@@ -1343,6 +1538,7 @@ async function syncPreferredOpenTab(preferredDomain, options = {}) {
         allowAccountSwitch: options.allowAccountSwitch === true,
         browserVintedId: accountId,
         browserVintedName: browserAccount.accountName,
+        afterBrowserRefresh: options.afterBrowserRefresh,
       }),
     ];
   } catch (error) {
@@ -1388,7 +1584,12 @@ async function syncPreferredOrAllDomains(preferredDomain, options = {}) {
 
     for (const storeId of targets) {
       try {
-        results.push(await syncDomain(normalizedPreferredDomain, { storeId }));
+        results.push(
+          await syncDomain(normalizedPreferredDomain, {
+            storeId,
+            afterBrowserRefresh: options.afterBrowserRefresh,
+          }),
+        );
       } catch (error) {
         results.push({
           ok: false,
@@ -1402,7 +1603,7 @@ async function syncPreferredOrAllDomains(preferredDomain, options = {}) {
     return results;
   }
 
-  return syncAllVintedDomains();
+  return syncAllVintedDomains(options);
 }
 
 function needsBrowserRefresh(result) {
@@ -1472,10 +1673,25 @@ async function performSyncLifecycle(preferredDomain, options) {
     }
     const refreshResults = await refreshVintedBrowserSessions(targets, options);
     if (refreshResults.some((result) => result.ok)) {
-      results = await syncPreferredOrAllDomains(preferredDomain, options);
-    } else if (refreshResults.length > 0) {
+      // The renewed token is synced once, right away.
+      results = await syncPreferredOrAllDomains(preferredDomain, {
+        ...options,
+        afterBrowserRefresh: true,
+      });
+    } else if (
+      refreshResults.some(
+        (result) => result.reason !== "browser-refresh-recent",
+      )
+    ) {
       results = refreshResults;
     }
+  }
+  if (
+    results.length > 0 &&
+    results.every((result) => result.reason === "sync-interval")
+  ) {
+    // Nothing was asked, so the last known state still stands.
+    return results;
   }
   await persistSyncState(results);
   return results;
@@ -2285,6 +2501,15 @@ extensionApi.cookies.onChanged.addListener(({ cookie }) => {
   if (!cookie || cookie.name !== "access_token_web") {
     return;
   }
+  const quietKey = cookieSyncKey(
+    refreshDomain(cookie.domain) || cookie.domain,
+    (typeof cookie.storeId === "string" && cookie.storeId) ||
+      (isFirefoxExtension ? "firefox-default" : "0"),
+  );
+  if (Number(ownRefreshQuietUntil.get(quietKey) || 0) > Date.now()) {
+    // The extension rotated this cookie itself and syncs it in that lifecycle.
+    return;
+  }
   scheduleSync(cookie.domain, {
     storeId: typeof cookie.storeId === "string" ? cookie.storeId : "",
   });
@@ -2518,6 +2743,8 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
       ) {
         // Checkout-context consent belongs to one link and one instance.
         await clearCheckoutContextGrant();
+        // So do the waits Vintrack asked for.
+        await extensionApi.storage.local.remove(STORAGE_KEYS.syncThrottle);
       }
       await extensionApi.storage.local.set({
         [STORAGE_KEYS.token]: token,

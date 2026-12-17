@@ -268,6 +268,7 @@ test("a different browser-link token cannot reuse a sync receipt", async () => {
   const h = harness();
   await h.context.syncAndPersistAllDomains();
   h.storage.browserLinkToken = "another-synthetic-link";
+  h.advance(30_001);
   await h.context.syncAndPersistAllDomains();
   assert.equal(
     h.calls.filter(({ url }) => url.startsWith(appOrigin)).length,
@@ -859,6 +860,7 @@ test("after the grant a renewed access token is synced with the version 2 contex
   await h.context.syncAndPersistAllDomains();
   assert.equal(syncBodies(h).length, 1, "the unchanged token stays cached");
 
+  h.advance(30_001);
   h.rotate();
   h.cookieReads.length = 0;
   const results = await h.context.syncAndPersistAllDomains();
@@ -1118,4 +1120,249 @@ test("connecting another link or clearing the extension ends the grant", async (
   assert.equal(result.ok, true);
   assert.equal(result.checkoutContextBackgroundSync, false);
   assert.equal(grantKey in cleared.storage, false);
+});
+
+const healthyCookie = () => [
+  {
+    name: "access_token_web",
+    domain: ".vinted.de",
+    storeId: "0",
+    value: token(initialNow + 3_600_000),
+  },
+];
+const appCalls = (h) => h.calls.filter(({ url }) => url.startsWith(appOrigin));
+const refreshPosts = (h) =>
+  vintedCalls(h).filter(({ init }) => init.method === "POST");
+const accessCookieEvent = (h, storeId = "0") =>
+  h.listeners.cookie({
+    cookie: { name: "access_token_web", domain: ".vinted.de", storeId },
+  });
+const pendingSyncTimers = (h) => vm.runInContext("syncTimers.size", h.context);
+const dropSyncTimers = (h) =>
+  vm.runInContext(
+    "for (const timer of syncTimers.values()) clearTimeout(timer); syncTimers.clear();",
+    h.context,
+  );
+
+test("an answer that Vinted is unavailable is waited out without renewing the browser session", async () => {
+  for (const status of ["vinted_unavailable", "sync_throttled"]) {
+    let available = false;
+    const h = harness({
+      cookies: healthyCookie(),
+      tabs: [{ id: 7, url: "https://www.vinted.de/", lastAccessed: 1 }],
+      storage: {
+        browserLinkToken: "synthetic-link",
+        vintrackAppOrigin: appOrigin,
+        vintrackSyncedDomains: ["www.vinted.de"],
+        vintrackSyncedSessions: [{ domain: "www.vinted.de", storeId: "0" }],
+      },
+      fetch: async () =>
+        available
+          ? response(200, { status: "completed", domain: "www.vinted.de" })
+          : response(503, {
+              status,
+              reason: "rate_limited",
+              retry_after_seconds: 120,
+              error: "Synthetic wait message.",
+            }),
+    });
+    const results = await h.context.syncAndPersistAllDomains();
+    assert.equal(results[0].ok, false);
+    assert.equal(results[0].reason, "sync-deferred");
+    assert.equal(results[0].retryable, false);
+    assert.equal(appCalls(h).length, 1, "the answer is not asked for twice");
+    assert.equal(vintedCalls(h).length, 0);
+    assert.equal(h.storage.vintrackLastSyncStatus, "error");
+    assert.equal(h.storage.vintrackLastSyncError, "Synthetic wait message.");
+    assert.equal(h.storage.vintrackLastSyncNeedsUserAction, false);
+    assert.equal(h.storage.vintrackBrowserRefreshState, undefined);
+
+    // Alarm, tab, cookie and manual syncs all wait, also after a restart.
+    available = true;
+    h.advance(119_000);
+    const restarted = harness({
+      cookies: healthyCookie(),
+      tabs: [{ id: 7, url: "https://www.vinted.de/", lastAccessed: 1 }],
+      storage: h.storage,
+      now: h.now,
+    });
+    await restarted.context.syncAndPersistAllDomains();
+    await restarted.context.syncAndPersistPreferredOrAllDomains("vinted.de", {
+      storeId: "0",
+    });
+    const manual = await send(restarted, {
+      type: "VINTRACK_EXTENSION_MANUAL_SYNC",
+      payload: { preferredDomain: "www.vinted.de" },
+    });
+    assert.equal(manual.ok, false);
+    assert.equal(manual.error, "Synthetic wait message.");
+    assert.equal(restarted.calls.length, 0);
+    assert.deepEqual(restarted.storage.vintrackSyncedSessions, [
+      { domain: "www.vinted.de", storeId: "0" },
+    ]);
+
+    restarted.advance(1_001);
+    const later = await restarted.context.syncAndPersistAllDomains();
+    assert.equal(later[0].ok, true);
+    assert.equal(restarted.calls.length, 1);
+    assert.equal(restarted.storage.vintrackLastSyncStatus, "ok");
+    assert.deepEqual(restarted.tabMutations, []);
+  }
+});
+
+test("the wait Vintrack asks for is bounded and has a default", async () => {
+  for (const [retryAfter, expected] of [
+    [undefined, 60_000],
+    ["soon", 60_000],
+    [1, 30_000],
+    [86_400, 1_800_000],
+  ]) {
+    const h = harness({
+      cookies: healthyCookie(),
+      fetch: async () =>
+        response(503, {
+          status: "vinted_unavailable",
+          retry_after_seconds: retryAfter,
+        }),
+    });
+    await h.context.syncAndPersistAllDomains();
+    assert.equal(
+      h.storage.vintrackSyncThrottle["www.vinted.de|0"].retryAt - h.now,
+      expected,
+    );
+    assert.equal(
+      h.storage.vintrackLastSyncError,
+      "Vinted did not answer the session check. Vintrack will retry later.",
+    );
+  }
+});
+
+test("a rejected token cannot drive a loop of browser renewals and syncs", async () => {
+  // The server keeps rejecting every token, as it did while Vinted rate
+  // limited its checks. Each renewal rotates the cookie and fires its event.
+  let h;
+  h = harness({
+    fetch: async (url, init, rotate) => {
+      if (url.startsWith(appOrigin))
+        return response(200, {
+          status: "ignored_invalid_browser_session",
+          domain: "www.vinted.de",
+        });
+      if (init.method === "POST") {
+        rotate();
+        accessCookieEvent(h);
+        return response();
+      }
+      return response(200, '<meta name="csrf-token" content="synthetic-csrf">');
+    },
+  });
+  await h.context.syncAndPersistAllDomains();
+  assert.equal(refreshPosts(h).length, 1);
+  assert.equal(appCalls(h).length, 1, "the renewed token is synced once");
+  assert.equal(pendingSyncTimers(h), 0, "the own cookie rotation is ignored");
+  const renewedAt = h.now;
+  assert.deepEqual(h.storage.vintrackBrowserRefreshState["www.vinted.de|0"], {
+    lastSuccessAt: renewedAt,
+    nextAttemptAt: renewedAt + 600_000,
+  });
+
+  // Every trigger in the next minutes finds the same rejected token.
+  for (let minute = 0; minute < 9; minute += 1) {
+    h.advance(60_000);
+    await h.context.syncAndPersistAllDomains();
+    await h.context.syncAndPersistPreferredOrAllDomains("vinted.de", {
+      storeId: "0",
+    });
+  }
+  assert.equal(refreshPosts(h).length, 1, "no second renewal within the wait");
+  assert.equal(appCalls(h).length, 1, "the rejected token is not sent again");
+  assert.equal(h.storage.vintrackLastSyncStatus, "error");
+  assert.match(h.storage.vintrackLastSyncError, /rejected the browser session/);
+
+  // A click cannot renew again right after a renewal either.
+  const early = harness({ storage: clone(h.storage), now: renewedAt + 30_000 });
+  const held = await early.context.refreshVintedBrowserSessions(target, {
+    bypassAutoRecoveryCooldown: true,
+  });
+  assert.equal(held[0].reason, "browser-refresh-recent");
+  assert.equal(early.calls.length, 0);
+
+  h.advance(60_001);
+  await h.context.syncAndPersistAllDomains();
+  assert.equal(refreshPosts(h).length, 2, "the wait ends after ten minutes");
+  // The old token is offered once more, then the renewed one.
+  assert.equal(appCalls(h).length, 3);
+  dropSyncTimers(h);
+  assert.deepEqual(h.tabMutations, []);
+});
+
+test("a cookie change the extension did not cause still schedules a sync", async () => {
+  const h = harness({ cookies: healthyCookie() });
+  accessCookieEvent(h);
+  assert.equal(pendingSyncTimers(h), 1);
+  dropSyncTimers(h);
+  // A renewal in one cookie store does not silence another store.
+  const renewing = harness();
+  await renewing.context.syncAndPersistAllDomains();
+  accessCookieEvent(renewing, "1");
+  assert.equal(pendingSyncTimers(renewing), 1);
+  accessCookieEvent(renewing, "0");
+  assert.equal(pendingSyncTimers(renewing), 1);
+  dropSyncTimers(renewing);
+  renewing.advance(15_001);
+  accessCookieEvent(renewing, "0");
+  assert.equal(pendingSyncTimers(renewing), 1);
+  dropSyncTimers(renewing);
+});
+
+test("automatic syncs for one session keep a minimum interval whatever triggers them", async () => {
+  const h = harness({
+    cookies: healthyCookie(),
+    tabs: [{ id: 7, url: "https://www.vinted.de/", lastAccessed: 1 }],
+    fetch: async () => response(502, { error: "Vintrack unavailable" }),
+  });
+  await h.context.syncAndPersistAllDomains();
+  const first = appCalls(h).length;
+  assert.equal(h.storage.vintrackLastSyncError, "Vintrack unavailable");
+  const attemptAt = h.storage.vintrackLastSyncAttemptAt;
+
+  h.advance(29_000);
+  const skipped = await h.context.syncAndPersistAllDomains();
+  await h.context.syncAndPersistPreferredOrAllDomains("vinted.de", {
+    storeId: "0",
+  });
+  assert.equal(skipped[0].reason, "sync-interval");
+  assert.equal(appCalls(h).length, first);
+  assert.equal(h.storage.vintrackLastSyncError, "Vintrack unavailable");
+  assert.equal(h.storage.vintrackLastSyncAttemptAt, attemptAt);
+
+  // A member's own click is not held back by the interval.
+  await send(h, {
+    type: "VINTRACK_EXTENSION_MANUAL_SYNC",
+    payload: { preferredDomain: "www.vinted.de" },
+  });
+  assert.ok(appCalls(h).length > first);
+  const afterClick = appCalls(h).length;
+
+  h.advance(30_001);
+  await h.context.syncAndPersistAllDomains();
+  assert.ok(appCalls(h).length > afterClick);
+  assert.equal(vintedCalls(h).length, 0);
+});
+
+test("connecting another link forgets the waits of the previous one", async () => {
+  const h = harness({
+    cookies: healthyCookie(),
+    tabs: [{ id: 7, url: "https://www.vinted.de/", lastAccessed: 1 }],
+    fetch: async (url, init) =>
+      JSON.parse(init.body).link_token === "synthetic-link"
+        ? response(503, { status: "vinted_unavailable", retry_after_seconds: 900 })
+        : response(200, { status: "completed", domain: "www.vinted.de" }),
+  });
+  await h.context.syncAndPersistAllDomains();
+  const connected = await send(h, {
+    type: "VINTRACK_EXTENSION_CONNECT",
+    payload: { token: "another-synthetic-link", appOrigin },
+  });
+  assert.equal(connected.syncOk, true);
 });

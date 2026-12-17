@@ -277,7 +277,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/SyncCompletedResponse"
         "401":
-          description: The browser link token is invalid or was revoked during the sync.
+          description: >-
+            Vinted rejected the browser session token and no active linked
+            session exists, or the browser link was revoked during the sync.
           content:
             application/json:
               schema:
@@ -288,6 +290,23 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
+        "503":
+          description: >-
+            The browser session was not validated and the stored session is
+            unchanged. Either Vinted did not decide the check (rate limit,
+            challenge or denial, failed or unreadable answer), or the member
+            used up the validation budget. The browser token is not known to
+            be invalid, so the extension must wait and must not renew it.
+          headers:
+            Retry-After:
+              description: Seconds until the next sync can be validated.
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtensionSyncDeferredResponse"
   /api/items/like:
     post:
       tags: [Items]
@@ -1055,6 +1074,26 @@ components:
           format: int64
         domain:
           $ref: "#/components/schemas/VintedDomain"
+    ExtensionSyncDeferredResponse:
+      type: object
+      required: [status, reason, retry_after_seconds, error]
+      properties:
+        status:
+          type: string
+          description: >-
+            vinted_unavailable after a check that Vinted did not decide, and
+            while the pause that follows it lasts; sync_throttled when the
+            member's validation budget for the current window is used up.
+          enum: [vinted_unavailable, sync_throttled]
+        reason:
+          type: string
+          enum: [rate_limited, denied, upstream_error, throttled]
+        retry_after_seconds:
+          type: integer
+          minimum: 1
+        error:
+          type: string
+          description: Fixed message; upstream text is never returned.
     UpdatePhoneNumberRequest:
       type: object
       properties:

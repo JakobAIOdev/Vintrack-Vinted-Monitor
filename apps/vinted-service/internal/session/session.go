@@ -348,6 +348,87 @@ return 0
 	return m.redis.Eval(m.ctx, script, []string{m.refreshLockKey(userID)}, token).Err()
 }
 
+func (m *Manager) extensionSyncBudgetKey(userID string) string {
+	return fmt.Sprintf("vinted:extension-sync:validations:%s", userID)
+}
+
+func (m *Manager) extensionSyncPauseKey(userID string) string {
+	return fmt.Sprintf("vinted:extension-sync:pause:%s", userID)
+}
+
+func (m *Manager) extensionSyncStrikesKey(userID string) string {
+	return fmt.Sprintf("vinted:extension-sync:strikes:%s", userID)
+}
+
+// ClaimExtensionSyncValidation counts one validation of a browser session
+// against the member's budget of limit per window. It returns false and the
+// time until the window ends once the budget is used up.
+func (m *Manager) ClaimExtensionSyncValidation(userID string, limit int64, window time.Duration) (bool, time.Duration, error) {
+	const script = `
+local used = redis.call("incr", KEYS[1])
+local ttl = redis.call("pttl", KEYS[1])
+if used == 1 or ttl < 0 then
+  redis.call("pexpire", KEYS[1], ARGV[1])
+  ttl = tonumber(ARGV[1])
+end
+return {used, ttl}
+`
+	reply, err := m.redis.Eval(m.ctx, script, []string{m.extensionSyncBudgetKey(userID)}, window.Milliseconds()).Int64Slice()
+	if err != nil {
+		return false, 0, err
+	}
+	if len(reply) != 2 {
+		return false, 0, fmt.Errorf("unexpected extension sync budget reply")
+	}
+	return reply[0] <= limit, time.Duration(reply[1]) * time.Millisecond, nil
+}
+
+// PauseExtensionSync stops validations for the member after Vinted did not
+// answer one, and returns the pause. It starts at base and doubles with every
+// further pause until a validation succeeds, up to longest.
+func (m *Manager) PauseExtensionSync(userID, reason string, base, longest time.Duration) (time.Duration, error) {
+	strikesKey := m.extensionSyncStrikesKey(userID)
+	strikes, err := m.redis.Incr(m.ctx, strikesKey).Result()
+	if err != nil {
+		return 0, err
+	}
+	if err := m.redis.Expire(m.ctx, strikesKey, 2*longest).Err(); err != nil {
+		return 0, err
+	}
+	pause := base
+	for i := int64(1); i < strikes && pause < longest; i++ {
+		pause *= 2
+	}
+	if pause > longest {
+		pause = longest
+	}
+	if err := m.redis.Set(m.ctx, m.extensionSyncPauseKey(userID), reason, pause).Err(); err != nil {
+		return 0, err
+	}
+	return pause, nil
+}
+
+// ExtensionSyncPause returns the reason and remaining time of the member's
+// current pause. The remaining time is zero when there is none.
+func (m *Manager) ExtensionSyncPause(userID string) (string, time.Duration, error) {
+	key := m.extensionSyncPauseKey(userID)
+	pipe := m.redis.Pipeline()
+	reason := pipe.Get(m.ctx, key)
+	remaining := pipe.PTTL(m.ctx, key)
+	if _, err := pipe.Exec(m.ctx); err != nil && err != redis.Nil {
+		return "", 0, err
+	}
+	if reason.Err() == redis.Nil || remaining.Val() <= 0 {
+		return "", 0, nil
+	}
+	return reason.Val(), remaining.Val(), nil
+}
+
+// ClearExtensionSyncPause forgets earlier pauses after Vinted answered.
+func (m *Manager) ClearExtensionSyncPause(userID string) error {
+	return m.redis.Del(m.ctx, m.extensionSyncPauseKey(userID), m.extensionSyncStrikesKey(userID)).Err()
+}
+
 // Delete removes the cached and the durable session. The cache key is removed
 // first so a failed Redis call cannot leave a cache entry that outlives the
 // durable row, and again afterwards in case a concurrent Get repopulated it

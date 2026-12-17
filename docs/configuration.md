@@ -175,7 +175,7 @@ persistent data.
 ## Browser extension
 
 ```env
-BROWSER_EXTENSION_LATEST_VERSION=0.3.3
+BROWSER_EXTENSION_LATEST_VERSION=0.4.4
 BROWSER_EXTENSION_MIN_VERSION=0.2.1
 BROWSER_EXTENSION_FIREFOX_URL=https://addons.mozilla.org/firefox/addon/vintrack-browser-sync/
 ```
