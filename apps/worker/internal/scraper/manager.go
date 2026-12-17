@@ -274,3 +274,41 @@ func (m *Manager) StopAll() {
 	}
 	m.reapFinishedTasksLocked()
 }
+
+// StopAllAndWait cancels every monitor and discovery task like StopAll and then
+// waits up to timeout for them to finish. It reports whether all tasks ended
+// in time.
+func (m *Manager) StopAllAndWait(timeout time.Duration) bool {
+	m.mu.Lock()
+	done := make([]chan struct{}, 0, len(m.running)+len(m.discoveryRunning))
+	for _, task := range m.running {
+		if !task.stopping {
+			task.cancel()
+			task.stopping = true
+		}
+		done = append(done, task.done)
+	}
+	for _, task := range m.discoveryRunning {
+		if !task.stopping {
+			task.cancel()
+			task.stopping = true
+		}
+		done = append(done, task.done)
+	}
+	m.mu.Unlock()
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for _, ch := range done {
+		select {
+		case <-ch:
+		case <-timer.C:
+			return false
+		}
+	}
+
+	m.mu.Lock()
+	m.reapFinishedTasksLocked()
+	m.mu.Unlock()
+	return true
+}

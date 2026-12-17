@@ -387,24 +387,37 @@ func (p *ClientPool) Replace(bad *Client) {
 
 		c, err := NewClientWithTimeout(proxyURL, p.trafficRecorder, p.requestTimeout)
 		p.mu.Lock()
-		defer p.mu.Unlock()
 		delete(p.reserved, proxyURL)
 		if err != nil {
 			target.replacing = false
+			p.mu.Unlock()
 			log.Printf("pool: replace failed: %v", err)
 			return
 		}
-		// Release the outgoing client's sockets instead of leaving them to the
-		// transport's idle timeout.
-		if previous := target.client; previous != nil && previous != c {
-			defer previous.Close()
+		// Reconcile may have retired or removed the state while the new
+		// client was being built. Swapping now would either orphan the new
+		// client or strand a retiring state whose old client can no longer
+		// report back, so decline the swap; the retiring state is removed by
+		// its old client's Report.
+		if target.retiring || !p.hasStateLocked(target) {
+			target.replacing = false
+			p.mu.Unlock()
+			c.Close()
+			return
 		}
+		previous := target.client
 		target.client = c
 		target.ewmaLatencyMS = 0
 		target.failures = 0
 		target.inFlight = 0
 		target.cooldownUntil = time.Time{}
 		target.replacing = false
+		p.mu.Unlock()
+		// Release the outgoing client's sockets instead of leaving them to the
+		// transport's idle timeout.
+		if previous != nil && previous != c {
+			previous.Close()
+		}
 	}(state)
 }
 
@@ -594,6 +607,39 @@ func (p *ClientPool) Reconcile(size int) {
 	}
 }
 
+// RequireProxy makes the pool fail closed: it drops any direct (no-proxy)
+// client created while the manager was empty and keeps the pool from ever
+// building one again. Shared free pools must never send requests from the
+// server's own address. In-flight direct clients are retired and removed by
+// their final Report, matching Reconcile.
+func (p *ClientPool) RequireProxy() {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	p.requireProxy = true
+	closed := make([]*Client, 0)
+	retained := p.states[:0]
+	for _, state := range p.states {
+		if state.client == nil || state.client.ProxyURL != "" {
+			retained = append(retained, state)
+			continue
+		}
+		state.retiring = true
+		state.replacing = false
+		if state.inFlight > 0 {
+			retained = append(retained, state)
+			continue
+		}
+		closed = append(closed, state.client)
+	}
+	p.states = retained
+	p.mu.Unlock()
+	for _, client := range closed {
+		client.Close()
+	}
+}
+
 func (p *ClientPool) ensureMapsLocked() {
 	if p.quarantined == nil {
 		p.quarantined = make(map[string]proxyQuarantine)
@@ -633,6 +679,15 @@ func (p *ClientPool) removeStateLocked(target *clientState) {
 			return
 		}
 	}
+}
+
+func (p *ClientPool) hasStateLocked(target *clientState) bool {
+	for _, state := range p.states {
+		if state == target {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *ClientPool) findState(client *Client) *clientState {

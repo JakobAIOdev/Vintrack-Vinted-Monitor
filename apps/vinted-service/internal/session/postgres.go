@@ -113,37 +113,9 @@ func (s *persistentStore) Close() error {
 	return s.db.Close()
 }
 
-func (s *persistentStore) Save(ctx context.Context, sess VintedSession) error {
-	accessToken, err := s.cipher.Encrypt(sess.AccessToken)
-	if err != nil {
-		return fmt.Errorf("encrypt access token: %w", err)
-	}
-	refreshToken, err := s.cipher.Encrypt(sess.RefreshToken)
-	if err != nil {
-		return fmt.Errorf("encrypt refresh token: %w", err)
-	}
-	cookieHeader, err := s.cipher.Encrypt(sess.CookieHeader)
-	if err != nil {
-		return fmt.Errorf("encrypt cookie header: %w", err)
-	}
-	csrfToken, err := s.cipher.Encrypt(sess.CsrfToken)
-	if err != nil {
-		return fmt.Errorf("encrypt csrf token: %w", err)
-	}
-	anonID, err := s.cipher.Encrypt(sess.AnonID)
-	if err != nil {
-		return fmt.Errorf("encrypt anon id: %w", err)
-	}
-	phoneNumber, err := s.cipher.Encrypt(sess.PhoneNumber)
-	if err != nil {
-		return fmt.Errorf("encrypt phone number: %w", err)
-	}
-
-	if accessToken == "" {
-		return fmt.Errorf("access token is required")
-	}
-
-	_, err = s.db.ExecContext(ctx, `
+// sessionInsertSQL is the column list and VALUES clause shared by Save and
+// SaveIfAbsent; sessionInsertArgs builds the matching encrypted arguments.
+const sessionInsertSQL = `
 		INSERT INTO vinted_sessions (
 			user_id,
 			vinted_user_id,
@@ -168,27 +140,39 @@ func (s *persistentStore) Save(ctx context.Context, sess VintedSession) error {
 			updated_at
 		)
 		VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''), $11, $12, $13, $14, $15, $16, $17, $18, $19, NULLIF($20, ''), NOW())
-		ON CONFLICT (user_id) DO UPDATE SET
-			vinted_user_id = EXCLUDED.vinted_user_id,
-			vinted_name = EXCLUDED.vinted_name,
-			access_token_ciphertext = EXCLUDED.access_token_ciphertext,
-			refresh_token_ciphertext = EXCLUDED.refresh_token_ciphertext,
-			cookie_header_ciphertext = EXCLUDED.cookie_header_ciphertext,
-			csrf_token_ciphertext = EXCLUDED.csrf_token_ciphertext,
-			anon_id_ciphertext = EXCLUDED.anon_id_ciphertext,
-			user_agent = EXCLUDED.user_agent,
-			phone_number_ciphertext = EXCLUDED.phone_number_ciphertext,
-			browser_linked = EXCLUDED.browser_linked,
-			domain = EXCLUDED.domain,
-			status = EXCLUDED.status,
-			linked_at = EXCLUDED.linked_at,
-			last_check = EXCLUDED.last_check,
-			warmed_at = EXCLUDED.warmed_at,
-			last_browser_sync_at = EXCLUDED.last_browser_sync_at,
-			last_refresh_at = EXCLUDED.last_refresh_at,
-			last_valid_at = EXCLUDED.last_valid_at,
-			invalid_reason = EXCLUDED.invalid_reason,
-			updated_at = NOW()`,
+`
+
+func (s *persistentStore) sessionInsertArgs(sess VintedSession) ([]interface{}, error) {
+	accessToken, err := s.cipher.Encrypt(sess.AccessToken)
+	if err != nil {
+		return nil, fmt.Errorf("encrypt access token: %w", err)
+	}
+	refreshToken, err := s.cipher.Encrypt(sess.RefreshToken)
+	if err != nil {
+		return nil, fmt.Errorf("encrypt refresh token: %w", err)
+	}
+	cookieHeader, err := s.cipher.Encrypt(sess.CookieHeader)
+	if err != nil {
+		return nil, fmt.Errorf("encrypt cookie header: %w", err)
+	}
+	csrfToken, err := s.cipher.Encrypt(sess.CsrfToken)
+	if err != nil {
+		return nil, fmt.Errorf("encrypt csrf token: %w", err)
+	}
+	anonID, err := s.cipher.Encrypt(sess.AnonID)
+	if err != nil {
+		return nil, fmt.Errorf("encrypt anon id: %w", err)
+	}
+	phoneNumber, err := s.cipher.Encrypt(sess.PhoneNumber)
+	if err != nil {
+		return nil, fmt.Errorf("encrypt phone number: %w", err)
+	}
+
+	if accessToken == "" {
+		return nil, fmt.Errorf("access token is required")
+	}
+
+	return []interface{}{
 		sess.UserID,
 		sess.VintedUserID,
 		strings.TrimSpace(sess.VintedName),
@@ -209,11 +193,59 @@ func (s *persistentStore) Save(ctx context.Context, sess VintedSession) error {
 		parseNullableTime(sess.LastRefreshAt),
 		parseNullableTime(sess.LastValidAt),
 		strings.TrimSpace(sess.InvalidReason),
-	)
+	}, nil
+}
+
+func (s *persistentStore) Save(ctx context.Context, sess VintedSession) error {
+	args, err := s.sessionInsertArgs(sess)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, sessionInsertSQL+`
+		ON CONFLICT (user_id) DO UPDATE SET
+			vinted_user_id = EXCLUDED.vinted_user_id,
+			vinted_name = EXCLUDED.vinted_name,
+			access_token_ciphertext = EXCLUDED.access_token_ciphertext,
+			refresh_token_ciphertext = EXCLUDED.refresh_token_ciphertext,
+			cookie_header_ciphertext = EXCLUDED.cookie_header_ciphertext,
+			csrf_token_ciphertext = EXCLUDED.csrf_token_ciphertext,
+			anon_id_ciphertext = EXCLUDED.anon_id_ciphertext,
+			user_agent = EXCLUDED.user_agent,
+			phone_number_ciphertext = EXCLUDED.phone_number_ciphertext,
+			browser_linked = EXCLUDED.browser_linked,
+			domain = EXCLUDED.domain,
+			status = EXCLUDED.status,
+			linked_at = EXCLUDED.linked_at,
+			last_check = EXCLUDED.last_check,
+			warmed_at = EXCLUDED.warmed_at,
+			last_browser_sync_at = EXCLUDED.last_browser_sync_at,
+			last_refresh_at = EXCLUDED.last_refresh_at,
+			last_valid_at = EXCLUDED.last_valid_at,
+			invalid_reason = EXCLUDED.invalid_reason,
+			updated_at = NOW()`, args...)
 	if err != nil {
 		return fmt.Errorf("save durable session: %w", err)
 	}
 	return nil
+}
+
+// SaveIfAbsent inserts sess only when the user has no durable session yet. It
+// never overwrites an existing row and reports whether a row was inserted.
+func (s *persistentStore) SaveIfAbsent(ctx context.Context, sess VintedSession) (bool, error) {
+	args, err := s.sessionInsertArgs(sess)
+	if err != nil {
+		return false, err
+	}
+	result, err := s.db.ExecContext(ctx, sessionInsertSQL+`
+		ON CONFLICT (user_id) DO NOTHING`, args...)
+	if err != nil {
+		return false, fmt.Errorf("insert durable session: %w", err)
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("insert durable session: %w", err)
+	}
+	return inserted > 0, nil
 }
 
 func (s *persistentStore) Get(ctx context.Context, userID string) (*VintedSession, error) {

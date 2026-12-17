@@ -1,10 +1,13 @@
 package api
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"vintrack-vinted/internal/session"
+	"vintrack-vinted/internal/vinted"
 )
 
 func keepAliveSession(userID string) session.VintedSession {
@@ -60,15 +63,20 @@ func TestKeepAliveDoesNotResurrectUnlinkedSession(t *testing.T) {
 
 func TestKeepAliveRetriesOnlyTransientFailures(t *testing.T) {
 	tests := []struct {
-		name         string
-		outcome      session.KeepAliveOutcome
-		wantCalls    int
-		wantStatus   string
-		wantUnsynced bool
+		name           string
+		outcome        session.KeepAliveOutcome
+		manual         bool
+		wantCalls      int
+		wantStatus     string
+		wantReason     string
+		wantUnsynced   bool
+		wantNoRoundTwo bool
 	}{
 		{name: "valid", outcome: session.KeepAliveValid, wantCalls: 1, wantStatus: "active"},
 		{name: "transient", outcome: session.KeepAliveTransient, wantCalls: 3, wantStatus: "degraded"},
-		{name: "rejected", outcome: session.KeepAliveRejected, wantCalls: 1, wantStatus: "degraded"},
+		{name: "failed", outcome: session.KeepAliveFailed, wantCalls: 1, wantStatus: "degraded", wantReason: "keep_alive_validation_failed"},
+		{name: "rejected", outcome: session.KeepAliveRejected, wantCalls: 1, wantStatus: "needs_browser_sync", wantReason: "browser_session_validation_failed", wantNoRoundTwo: true},
+		{name: "rejected manual", outcome: session.KeepAliveRejected, manual: true, wantCalls: 1, wantStatus: "needs_browser_reauth", wantReason: "keep_alive_credentials_rejected", wantNoRoundTwo: true},
 		{name: "rate limited", outcome: session.KeepAliveDeferred, wantCalls: 1, wantStatus: "active", wantUnsynced: true},
 		{name: "needs browser", outcome: session.KeepAliveNeedsBrowserSync, wantCalls: 1, wantStatus: "needs_browser_sync"},
 		{name: "stored by validator", outcome: session.KeepAliveStored, wantCalls: 1, wantStatus: "active", wantUnsynced: true},
@@ -76,7 +84,12 @@ func TestKeepAliveRetriesOnlyTransientFailures(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := newSessionTestManager(t)
-			if err := m.Store(keepAliveSession("member")); err != nil {
+			fixture := keepAliveSession("member")
+			if tt.manual {
+				fixture.BrowserLinked = false
+				fixture.RefreshToken = "synthetic-refresh"
+			}
+			if err := m.Store(fixture); err != nil {
 				t.Fatal(err)
 			}
 			calls := 0
@@ -92,8 +105,17 @@ func TestKeepAliveRetriesOnlyTransientFailures(t *testing.T) {
 			if calls != tt.wantCalls || got.Status != tt.wantStatus {
 				t.Fatalf("calls=%d status=%q, want calls=%d status=%q", calls, got.Status, tt.wantCalls, tt.wantStatus)
 			}
+			if tt.wantReason != "" && got.InvalidReason != tt.wantReason {
+				t.Fatalf("invalid_reason=%q, want %q", got.InvalidReason, tt.wantReason)
+			}
 			if tt.wantUnsynced && got.LastCheck != "" {
 				t.Fatalf("session was rewritten: last_check=%q", got.LastCheck)
+			}
+			if tt.wantNoRoundTwo {
+				m.RunKeepAlive(func(*session.VintedSession) session.KeepAliveOutcome {
+					t.Fatal("rejected credentials were validated again in the next round")
+					return session.KeepAliveValid
+				}, time.Millisecond)
 			}
 		})
 	}
@@ -132,5 +154,31 @@ func TestKeepAliveValidatorLeavesExpiredBrowserSessionToTheExtension(t *testing.
 	manual.BrowserLinked = false
 	if got := server.ValidateSessionForKeepAlive(&manual); got != session.KeepAliveRejected {
 		t.Fatalf("expired session without refresh token outcome = %v, want rejected", got)
+	}
+}
+
+func TestKeepAliveOutcomeForRefreshError(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want session.KeepAliveOutcome
+	}{
+		{name: "auth error", err: &vinted.AuthError{Step: "session refresh", StatusCode: 401}, want: session.KeepAliveRejected},
+		{name: "upstream 401", err: &vinted.UpstreamHTTPError{Operation: "session refresh", StatusCode: 401}, want: session.KeepAliveRejected},
+		{name: "upstream 400", err: &vinted.UpstreamHTTPError{Operation: "session refresh", StatusCode: 400, APIError: true}, want: session.KeepAliveRejected},
+		{name: "rate limited", err: &vinted.UpstreamHTTPError{Operation: "session refresh", StatusCode: 429}, want: session.KeepAliveDeferred},
+		{name: "challenge", err: &vinted.DataDomeChallengeError{Step: "session refresh", StatusCode: 403}, want: session.KeepAliveDeferred},
+		{name: "edge 403", err: &vinted.UpstreamHTTPError{Operation: "session refresh", StatusCode: 403}, want: session.KeepAliveDeferred},
+		{name: "refresh in progress", err: errRefreshInProgress, want: session.KeepAliveDeferred},
+		{name: "session changed", err: fmt.Errorf("wrapped: %w", errSessionChanged), want: session.KeepAliveDeferred},
+		{name: "upstream 500", err: &vinted.UpstreamHTTPError{Operation: "session refresh", StatusCode: 500}, want: session.KeepAliveFailed},
+		{name: "network", err: errors.New("refresh request failed: connection reset"), want: session.KeepAliveFailed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := keepAliveOutcomeForRefreshError(tt.err); got != tt.want {
+				t.Fatalf("outcome = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

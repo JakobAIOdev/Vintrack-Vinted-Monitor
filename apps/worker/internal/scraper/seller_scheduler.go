@@ -23,6 +23,10 @@ type SellerEnrichmentScheduler struct {
 	// foreground age that QueueAge already reports.
 	strictRetryOldestNanos atomic.Int64
 	backgroundOldestNanos  atomic.Int64
+	// leftover holds the jobs that were still queued in lanes when Run
+	// returned. It is written only by Run and read by DrainPending after Run
+	// has finished.
+	leftover []enrichmentJob
 }
 
 func NewSellerEnrichmentScheduler(capacity int, workers int) *SellerEnrichmentScheduler {
@@ -58,6 +62,26 @@ func (s *SellerEnrichmentScheduler) Submit(ctx context.Context, job enrichmentJo
 }
 
 func (s *SellerEnrichmentScheduler) Work() <-chan enrichmentJob { return s.work }
+
+// DrainPending returns every job that was never handed to a worker: the jobs
+// left in lanes when Run returned plus anything still buffered in the input
+// channels. It is only valid after Run has returned (or if Run never started),
+// and the caller must synchronize with Run's exit, e.g. through a WaitGroup.
+func (s *SellerEnrichmentScheduler) DrainPending() []enrichmentJob {
+	pending := append([]enrichmentJob(nil), s.leftover...)
+	s.leftover = nil
+	for _, input := range []chan enrichmentJob{s.input, s.backgroundInput} {
+		for drained := false; !drained; {
+			select {
+			case job := <-input:
+				pending = append(pending, job)
+			default:
+				drained = true
+			}
+		}
+	}
+	return pending
+}
 
 func (s *SellerEnrichmentScheduler) QueueAge(now time.Time) time.Duration {
 	return ageFromNanos(s.oldestNanos.Load(), now)
@@ -107,6 +131,13 @@ func (s *SellerEnrichmentScheduler) Run(ctx context.Context) {
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
 	defer close(s.work)
+	defer func() {
+		leftover := make([]enrichmentJob, 0)
+		for i := range lanes {
+			leftover = append(leftover, lanes[i].jobs...)
+		}
+		s.leftover = leftover
+	}()
 
 	refreshOldest := func() {
 		var oldestForeground, oldestStrict, oldestBackground time.Time

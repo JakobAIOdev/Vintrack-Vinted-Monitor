@@ -168,20 +168,37 @@ func (m *Manager) sessionKey(userID string) string {
 	return fmt.Sprintf("vinted:session:%s", userID)
 }
 
+// migrateCachedSessionsToStore copies sessions that only exist in the legacy
+// Redis cache into PostgreSQL. It only inserts: a cache entry can be up to a
+// week old, so it must never overwrite a newer durable row, and it skips
+// members who are no longer allowed.
 func (m *Manager) migrateCachedSessionsToStore() {
-	keys, err := m.redis.Keys(m.ctx, "vinted:session:*").Result()
-	if err != nil {
-		log.Printf("[session] failed to scan Redis sessions for durable migration: %v", err)
-		return
+	migrated := 0
+	var cursor uint64
+	for {
+		keys, next, err := m.redis.Scan(m.ctx, cursor, "vinted:session:*", 500).Result()
+		if err != nil {
+			log.Printf("[session] failed to scan Redis sessions for durable migration: %v", err)
+			return
+		}
+		if len(keys) > 0 {
+			migrated += m.migrateCachedSessionKeys(keys)
+		}
+		cursor = next
+		if cursor == 0 {
+			break
+		}
 	}
-	if len(keys) == 0 {
-		return
+	if migrated > 0 {
+		log.Printf("[session] migrated %d cached Vinted session(s) to PostgreSQL", migrated)
 	}
+}
 
+func (m *Manager) migrateCachedSessionKeys(keys []string) int {
 	values, err := m.redis.MGet(m.ctx, keys...).Result()
 	if err != nil {
 		log.Printf("[session] failed to read Redis sessions for durable migration: %v", err)
-		return
+		return 0
 	}
 
 	migrated := 0
@@ -195,15 +212,24 @@ func (m *Manager) migrateCachedSessionsToStore() {
 		if err := json.Unmarshal([]byte(s), &sess); err != nil || sess.UserID == "" || sess.AccessToken == "" {
 			continue
 		}
-		if err := m.store.Save(m.ctx, sess); err != nil {
+		allowed, err := m.store.UserAllowed(m.ctx, sess.UserID)
+		if err != nil {
+			log.Printf("[session] failed to check member for cached session migration of user %s: %v", sess.UserID, err)
+			continue
+		}
+		if !allowed {
+			continue
+		}
+		inserted, err := m.store.SaveIfAbsent(m.ctx, sess)
+		if err != nil {
 			log.Printf("[session] failed to migrate cached session for user %s: %v", sess.UserID, err)
 			continue
 		}
-		migrated++
+		if inserted {
+			migrated++
+		}
 	}
-	if migrated > 0 {
-		log.Printf("[session] migrated %d cached Vinted session(s) to PostgreSQL", migrated)
-	}
+	return migrated
 }
 
 func (m *Manager) Store(sess VintedSession) error {
@@ -220,7 +246,15 @@ func (m *Manager) Store(sess VintedSession) error {
 		}
 	}
 
-	return m.cacheSession(sess)
+	if err := m.cacheSession(sess); err != nil {
+		if m.store != nil {
+			// PostgreSQL now holds the new session; drop the stale cache entry
+			// so Get falls through to it instead of serving the old one.
+			_ = m.redis.Del(m.ctx, m.sessionKey(sess.UserID)).Err()
+		}
+		return err
+	}
+	return nil
 }
 
 // StoreIfCurrent writes updated only while the stored session is still the one
@@ -314,27 +348,110 @@ return 0
 	return m.redis.Eval(m.ctx, script, []string{m.refreshLockKey(userID)}, token).Err()
 }
 
+func (m *Manager) extensionSyncBudgetKey(userID string) string {
+	return fmt.Sprintf("vinted:extension-sync:validations:%s", userID)
+}
+
+func (m *Manager) extensionSyncPauseKey(userID string) string {
+	return fmt.Sprintf("vinted:extension-sync:pause:%s", userID)
+}
+
+func (m *Manager) extensionSyncStrikesKey(userID string) string {
+	return fmt.Sprintf("vinted:extension-sync:strikes:%s", userID)
+}
+
+// ClaimExtensionSyncValidation counts one validation of a browser session
+// against the member's budget of limit per window. It returns false and the
+// time until the window ends once the budget is used up.
+func (m *Manager) ClaimExtensionSyncValidation(userID string, limit int64, window time.Duration) (bool, time.Duration, error) {
+	const script = `
+local used = redis.call("incr", KEYS[1])
+local ttl = redis.call("pttl", KEYS[1])
+if used == 1 or ttl < 0 then
+  redis.call("pexpire", KEYS[1], ARGV[1])
+  ttl = tonumber(ARGV[1])
+end
+return {used, ttl}
+`
+	reply, err := m.redis.Eval(m.ctx, script, []string{m.extensionSyncBudgetKey(userID)}, window.Milliseconds()).Int64Slice()
+	if err != nil {
+		return false, 0, err
+	}
+	if len(reply) != 2 {
+		return false, 0, fmt.Errorf("unexpected extension sync budget reply")
+	}
+	return reply[0] <= limit, time.Duration(reply[1]) * time.Millisecond, nil
+}
+
+// PauseExtensionSync stops validations for the member after Vinted did not
+// answer one, and returns the pause. It starts at base and doubles with every
+// further pause until a validation succeeds, up to longest.
+func (m *Manager) PauseExtensionSync(userID, reason string, base, longest time.Duration) (time.Duration, error) {
+	strikesKey := m.extensionSyncStrikesKey(userID)
+	strikes, err := m.redis.Incr(m.ctx, strikesKey).Result()
+	if err != nil {
+		return 0, err
+	}
+	if err := m.redis.Expire(m.ctx, strikesKey, 2*longest).Err(); err != nil {
+		return 0, err
+	}
+	pause := base
+	for i := int64(1); i < strikes && pause < longest; i++ {
+		pause *= 2
+	}
+	if pause > longest {
+		pause = longest
+	}
+	if err := m.redis.Set(m.ctx, m.extensionSyncPauseKey(userID), reason, pause).Err(); err != nil {
+		return 0, err
+	}
+	return pause, nil
+}
+
+// ExtensionSyncPause returns the reason and remaining time of the member's
+// current pause. The remaining time is zero when there is none.
+func (m *Manager) ExtensionSyncPause(userID string) (string, time.Duration, error) {
+	key := m.extensionSyncPauseKey(userID)
+	pipe := m.redis.Pipeline()
+	reason := pipe.Get(m.ctx, key)
+	remaining := pipe.PTTL(m.ctx, key)
+	if _, err := pipe.Exec(m.ctx); err != nil && err != redis.Nil {
+		return "", 0, err
+	}
+	if reason.Err() == redis.Nil || remaining.Val() <= 0 {
+		return "", 0, nil
+	}
+	return reason.Val(), remaining.Val(), nil
+}
+
+// ClearExtensionSyncPause forgets earlier pauses after Vinted answered.
+func (m *Manager) ClearExtensionSyncPause(userID string) error {
+	return m.redis.Del(m.ctx, m.extensionSyncPauseKey(userID), m.extensionSyncStrikesKey(userID)).Err()
+}
+
+// Delete removes the cached and the durable session. The cache key is removed
+// first so a failed Redis call cannot leave a cache entry that outlives the
+// durable row, and again afterwards in case a concurrent Get repopulated it
+// from PostgreSQL in between.
 func (m *Manager) Delete(userID string) error {
+	key := m.sessionKey(userID)
+	if err := m.redis.Del(m.ctx, key).Err(); err != nil {
+		return err
+	}
 	if m.store != nil {
 		if err := m.store.Delete(m.ctx, userID); err != nil {
 			return err
 		}
 	}
-	return m.redis.Del(m.ctx, m.sessionKey(userID)).Err()
+	return m.redis.Del(m.ctx, key).Err()
 }
 
 func (m *Manager) GetAllSessions() ([]VintedSession, error) {
 	if m.store != nil {
-		sessions, err := m.store.List(m.ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, sess := range sessions {
-			if err := m.cacheSession(sess); err != nil {
-				log.Printf("[session] failed to cache durable session for user %s: %v", sess.UserID, err)
-			}
-		}
-		return sessions, nil
+		// The list is a snapshot; it is not written back to the cache, where it
+		// could overwrite a newer session stored concurrently. Get repopulates
+		// the cache on a miss.
+		return m.store.List(m.ctx)
 	}
 
 	keys, err := m.redis.Keys(m.ctx, "vinted:session:*").Result()
@@ -491,6 +608,22 @@ func (m *Manager) StoreBrowserSyncRequest(req BrowserSyncRequest) error {
 	}
 
 	return m.redis.Set(m.ctx, m.browserSyncKey(req.Code), data, ttl).Err()
+}
+
+func (m *Manager) browserSyncClaimKey(code string) string {
+	return fmt.Sprintf("vinted:browser-sync-claim:%s", code)
+}
+
+// ClaimBrowserSyncRequest reserves a browser-sync code for one completion. It
+// returns false when another completion holds or has used the code.
+func (m *Manager) ClaimBrowserSyncRequest(code string, ttl time.Duration) (bool, error) {
+	return m.redis.SetNX(m.ctx, m.browserSyncClaimKey(code), "1", ttl).Result()
+}
+
+// ReleaseBrowserSyncClaim frees a code after a completion that did not link
+// the session, so the member can retry with the same code.
+func (m *Manager) ReleaseBrowserSyncClaim(code string) error {
+	return m.redis.Del(m.ctx, m.browserSyncClaimKey(code)).Err()
 }
 
 func (m *Manager) GetBrowserSyncRequest(code string) (*BrowserSyncRequest, error) {
@@ -681,6 +814,10 @@ const (
 	// KeepAliveNeedsBrowserSync: a browser-linked session can only be renewed
 	// by the extension.
 	KeepAliveNeedsBrowserSync
+	// KeepAliveFailed: the check failed in a way that must not be repeated in
+	// this round. The session is marked degraded and looked at again next
+	// round.
+	KeepAliveFailed
 )
 
 const keepAliveAttempts = 3
@@ -739,6 +876,20 @@ func (m *Manager) RunKeepAlive(validateFn func(sess *VintedSession) KeepAliveOut
 			updated.LastValidAt = now
 			updated.Status = "active"
 			updated.InvalidReason = ""
+		case KeepAliveRejected:
+			// Repeating rejected credentials every round cannot succeed; the
+			// member has to renew the session. These statuses are excluded
+			// from later rounds.
+			updated.LastCheck = now
+			if current.BrowserLinked {
+				log.Printf("[keep-alive] credentials rejected for browser-linked user %s; needs a browser sync", current.UserID)
+				updated.Status = "needs_browser_sync"
+				updated.InvalidReason = "browser_session_validation_failed"
+			} else {
+				log.Printf("[keep-alive] credentials rejected for user %s; needs re-authentication", current.UserID)
+				updated.Status = "needs_browser_reauth"
+				updated.InvalidReason = "keep_alive_credentials_rejected"
+			}
 		case KeepAliveNeedsBrowserSync:
 			log.Printf("[keep-alive] session for user %s needs a browser sync", current.UserID)
 			updated.LastCheck = now

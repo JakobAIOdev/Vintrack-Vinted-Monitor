@@ -55,6 +55,12 @@ func (e *Engine) fetchCatalogHedgedWithPrimary(ctx context.Context, pool *Client
 	if pool.Size() < maxAttempts {
 		maxAttempts = pool.Size()
 	}
+	// An admitted primary can outlive its pool entry when Reconcile drains the
+	// pool concurrently. Keep at least one buffered result slot so the primary
+	// attempt goroutine can always deliver its result and exit.
+	if maxAttempts < 1 {
+		maxAttempts = 1
+	}
 
 	attempted := make(map[*Client]bool, maxAttempts)
 	primary := admittedPrimary

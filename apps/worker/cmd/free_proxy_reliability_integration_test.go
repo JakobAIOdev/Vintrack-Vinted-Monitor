@@ -252,10 +252,18 @@ func TestFreeProxyRefreshFailureKeepsLastValidatedPool(t *testing.T) {
 	}
 	versionBefore := pools.Version("uk")
 
-	unavailable, cancel := context.WithCancel(context.Background())
-	cancel()
+	// A closed store fails every query like an unreachable database. A
+	// cancelled context would not do: it means shutdown, and the refresh
+	// returns before touching the pools.
+	unavailable, err := database.NewStore(os.Getenv("FREE_PROXY_STORE_INTEGRATION_DATABASE_URL"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unavailable.Close(); err != nil {
+		t.Fatal(err)
+	}
 	start := time.Now()
-	refreshFreeProxiesContext(unavailable, store, pools)
+	refreshFreeProxiesContext(context.Background(), unavailable, pools)
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("failed refresh was not bounded: %s", elapsed)
 	}
@@ -280,7 +288,7 @@ func TestFreeProxyRefreshFailureKeepsLastValidatedPool(t *testing.T) {
 
 	// Beyond the staleness bound the old fail-closed behaviour applies.
 	freeProxyRefreshNow = func() time.Time { return time.Now().Add(freeProxyRefreshMaxStale + time.Second) }
-	refreshFreeProxiesContext(unavailable, store, pools)
+	refreshFreeProxiesContext(context.Background(), unavailable, pools)
 	if pools.Manager("uk").Count() != 0 || pools.Manager("de").Count() != 0 {
 		t.Fatal("stale snapshot was served beyond the staleness bound")
 	}
