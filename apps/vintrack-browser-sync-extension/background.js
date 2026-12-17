@@ -1772,7 +1772,8 @@ async function waitForTabBridge(tabId, timeoutMs = BUY_TAB_READY_TIMEOUT_MS) {
       // Wait for content script to attach to the tab.
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    // Local message polling only; a short interval costs no Vinted request.
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
 
   throw new Error(
@@ -1869,7 +1870,14 @@ async function openCheckoutTab(tabId, checkoutUrl, allowClientNavigation) {
     } catch { /* Optional native routing is unavailable; open the prepared URL. */ }
     finally { clearTimeout(timeout); }
   }
-  await extensionApi.tabs.update(tabId, { url: checkoutUrl, active: true });
+  try {
+    await extensionApi.tabs.update(tabId, { url: checkoutUrl, active: true });
+  } catch {
+    // The prepared tab can no longer be navigated (closed, discarded or held
+    // by another extension). The checkout already exists, so open its link in
+    // a new tab instead of leaving the user without one.
+    await extensionApi.tabs.create({ url: checkoutUrl, active: true });
+  }
   return 0;
 }
 
@@ -2077,9 +2085,20 @@ async function prepareBrowserCheckout(target) {
       }));
     }
     await extensionApi.tabs.update(tabId, { active: true }).catch(() => {});
+    // Which request Vinted refused, as fixed values: a step name, an HTTP
+    // status and Vinted's error enum. Never response text, IDs or URLs.
+    const failedStep = { "current account": "account", "buy inquiry": "transaction", "buy conversation": "transaction", "checkout build": "build", "checkout update": "update", "checkout preferences": "update", "shipping contact": "contact", "Checkout payment start": "payment" }[result?.step];
+    const upstreamStatus = Number.isInteger(result?.statusCode) && result.statusCode >= 400 && result.statusCode <= 599 ? result.statusCode : undefined;
+    const messageCode = typeof result?.messageCode === "string" && /^[a-z0-9_]{1,64}$/.test(result.messageCode) ? result.messageCode : undefined;
+    const refusal = failedStep && upstreamStatus
+      ? `Vinted refused the ${failedStep} request (HTTP ${upstreamStatus}${messageCode ? `, ${messageCode}` : ""}). Continue in the Vinted tab; this checkout will not be repeated automatically.`
+      : "Vinted could not prepare checkout. Continue in the Vinted tab.";
     return {
       ok: false,
       code: result?.code || "checkout_failed",
+      ...(failedStep ? { failedStep } : {}),
+      ...(upstreamStatus ? { upstreamStatus } : {}),
+      ...(messageCode ? { messageCode } : {}),
       error:
         result?.code === "checkout_account_mismatch"
           ? "Sign in to Vinted with the account linked to Vintrack."
@@ -2089,7 +2108,7 @@ async function prepareBrowserCheckout(target) {
           ? "The Vinted page bridge is unavailable. Reload Vinted before opening a new buy link."
           : result?.code === "page_bridge_timeout"
           ? "Vinted did not respond in time. Check Vinted; this checkout will not be repeated automatically."
-          : "Vinted could not prepare checkout. Continue in the Vinted tab.",
+          : refusal,
     };
   }
   if (!validCheckoutUrl(result.checkoutUrl, domain))
@@ -2142,6 +2161,10 @@ async function prepareBrowserCheckout(target) {
     transactionId: result.transactionId,
     purchaseId: result.purchaseId,
     autoCheckoutReason: result.autoCheckoutReason,
+    // Fixed diagnostic codes only; anything else from the page is dropped.
+    ...(Array.isArray(result.reviewReasons) && result.reviewReasons.length
+      ? { reviewReasons: result.reviewReasons.filter((reason) => typeof reason === "string" && /^[a-z_]{1,40}$/.test(reason)).slice(0, 12) }
+      : {}),
     timings: { ...result.timings, tabReadyMs, clientNavigation, navigationMs: Date.now() - navigationAt, extensionMs: Date.now() - startedAt },
     ...(paymentRedirectAllowed ? { paymentUrl: result.paymentUrl } : {}),
   };

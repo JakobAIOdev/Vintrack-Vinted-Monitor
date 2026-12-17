@@ -309,3 +309,55 @@ export function checkoutReturnPath(raw?: unknown) {
 export function checkoutApiPath(monitorId: number, itemId: number) {
     return `/api/checkout/${monitorId}/${itemId}`;
 }
+
+// Fixed codes the browser extension reports when a prepared checkout still
+// needs the member's review. They describe which check failed, never
+// checkout data.
+export const CHECKOUT_REVIEW_REASONS: Record<string, string> = {
+    payment_not_selected: "no payment method is selected yet",
+    payment_not_offered:
+        "Vinted does not offer your saved payment method for this item, or it could not tell which saved card to use",
+    payment_not_applied: "Vinted did not apply your payment method",
+    wallet_review: "wallet payments are always reviewed in Vinted",
+    address_missing: "your Vinted account has no delivery address",
+    address_incomplete: "your Vinted delivery address is incomplete",
+    delivery_not_confirmed:
+        "home delivery is not selected or not available for this item",
+    pickup_point_not_confirmed:
+        "Vinted has no saved pickup point for a carrier of this item",
+    phone_required: "the carrier needs a phone number",
+    payments_unavailable: "Vinted does not allow payment for this item yet",
+    contact_updated: "the delivery contact changed during checkout",
+    currency_mismatch: "the checkout currency differs from your spending limit",
+    total_not_verified: "the order total could not be verified",
+    over_spending_limit: "the order total is above your spending limit",
+    checksum_missing: "Vinted returned no payable quote",
+    card_signals_required: "Vinted requires a card check in its own page",
+    card_changed: "the selected card changed during checkout",
+};
+
+export function parseCheckoutReviewReasons(raw: unknown): string[] {
+    if (!Array.isArray(raw)) return [];
+    return [
+        ...new Set(
+            raw.filter(
+                (reason): reason is string =>
+                    typeof reason === "string" &&
+                    Object.hasOwn(CHECKOUT_REVIEW_REASONS, reason),
+            ),
+        ),
+    ].slice(0, 12);
+}
+
+export function checkoutReviewDetails(raw: unknown) {
+    const reasons = parseCheckoutReviewReasons(raw);
+    if (!reasons.length) return undefined;
+    return reasons.map((reason) => CHECKOUT_REVIEW_REASONS[reason]).join("; ");
+}
+
+export function checkoutReviewMessage(raw: unknown) {
+    const details = checkoutReviewDetails(raw);
+    return details
+        ? `Checkout is open in Vinted, but needs your review: ${details}.`
+        : undefined;
+}

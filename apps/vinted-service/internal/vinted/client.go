@@ -1092,6 +1092,16 @@ func (c *Client) prepareCheckout(itemID, sellerID int64, save func(session.Check
 	wasFollowing := c.httpClient.GetFollowRedirect()
 	c.httpClient.SetFollowRedirect(false)
 	defer c.httpClient.SetFollowRedirect(wasFollowing)
+	// Per-step upstream durations in milliseconds, logged once per run so slow
+	// checkouts can be attributed to a step. Durations only, never content.
+	started := time.Now()
+	var steps []string
+	timed := func(name string, since time.Time) {
+		steps = append(steps, fmt.Sprintf("%s=%d", name, time.Since(since).Milliseconds()))
+	}
+	defer func() {
+		log.Printf("[checkout] timing ms: %s total=%d", strings.Join(steps, " "), time.Since(started).Milliseconds())
+	}()
 	link := session.CheckoutLink{
 		ItemID: itemID, SellerID: sellerID, Domain: c.session.Domain,
 		Status: "transaction_creating", CreatedAt: time.Now().UTC().Format(time.RFC3339),
@@ -1100,7 +1110,9 @@ func (c *Client) prepareCheckout(itemID, sellerID int64, save func(session.Check
 	if err := save(link); err != nil {
 		return nil, err
 	}
+	stepAt := time.Now()
 	transactionID, err := c.createBuyTransaction(itemID, sellerID)
+	timed("transaction", stepAt)
 	if err != nil {
 		return &link, err
 	}
@@ -1109,7 +1121,9 @@ func (c *Client) prepareCheckout(itemID, sellerID int64, save func(session.Check
 	if err := save(link); err != nil {
 		return &link, err
 	}
+	stepAt = time.Now()
 	build, err := c.buildPurchaseCheckout(itemID, transactionID, "")
+	timed("build", stepAt)
 	if err != nil {
 		return &link, err
 	}
@@ -1133,7 +1147,9 @@ func (c *Client) prepareCheckout(itemID, sellerID int64, save func(session.Check
 		if err := save(link); err != nil {
 			return &link, err
 		}
+		stepAt = time.Now()
 		updated, updateErr = c.updatePurchaseCheckout(build.PurchaseID, transactionID, checkoutComponents(preferences, paymentChoice, pickupPoint))
+		timed("update", stepAt)
 	}
 	// Switching to pickup can reveal Vinted's saved point. Confirm that exact
 	// point once with its current rate; never substitute another point on failure.
@@ -1151,7 +1167,9 @@ func (c *Client) prepareCheckout(itemID, sellerID int64, save func(session.Check
 			if err := save(link); err != nil {
 				return &link, err
 			}
+			stepAt = time.Now()
 			updated, updateErr = c.updatePurchaseCheckout(build.PurchaseID, transactionID, checkoutComponents(preferences, paymentChoice, pickupPoint))
+			timed("update", stepAt)
 		}
 	}
 	if updateErr != nil {
@@ -1198,7 +1216,9 @@ func (c *Client) prepareCheckout(itemID, sellerID int64, save func(session.Check
 			if err := save(link); err != nil {
 				return &link, err
 			}
+			stepAt = time.Now()
 			outcome, paymentErr := c.startCheckoutPayment(preferences.Payment, link.PurchaseID, link.TransactionID, updated.Checksum)
+			timed("payment", stepAt)
 			link.Status = "payment_outcome_unknown"
 			link.AutoCheckoutReason = "A payment request was sent but its outcome could not be verified. Check Vinted; do not start it again."
 			if paymentErr == nil {

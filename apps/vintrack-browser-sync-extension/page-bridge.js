@@ -44,7 +44,15 @@
     return "de";
   }
 
+  // The token is fixed for the lifetime of this document. Serializing a large
+  // page to find it again before every checkout request costs time.
+  let cachedCsrfToken = "";
   function extractCsrfToken() {
+    if (!cachedCsrfToken) cachedCsrfToken = findCsrfToken();
+    return cachedCsrfToken;
+  }
+
+  function findCsrfToken() {
     const meta = document.querySelector('meta[name="csrf-token"]');
     if (meta?.content) {
       return meta.content.trim();
@@ -316,7 +324,12 @@
   }
 
   async function vintedRequest(step, input) {
-    const headers = new Headers({
+    // Vinted's messaging API lives on another host of the same region. It is
+    // called like Vinted's own page does: only headers its CORS policy accepts.
+    const headers = new Headers(input.crossOrigin ? {
+      "Accept": "application/json, text/plain, */*",
+      "Locale": localeFromHost(window.location.hostname),
+    } : {
       "Accept": "application/json, text/plain, */*",
       "Accept-Language": `${localeFromHost(window.location.hostname)},en-US;q=0.8,en;q=0.7`,
       "Cache-Control": "no-cache",
@@ -395,6 +408,9 @@
         ok: false,
         code: "vinted_request_failed",
         step,
+        // Vinted's own error enum, e.g. outdated_terms_and_conditions. Fixed
+        // text only; free-form messages stay out of diagnostics.
+        ...(data && typeof data.message_code === "string" && /^[a-z0-9_]{1,64}$/.test(data.message_code) ? { messageCode: data.message_code } : {}),
         error:
           (data && typeof data.error === "string" && data.error) ||
           (data && typeof data.message === "string" && data.message) ||
@@ -582,18 +598,28 @@
       Number.isSafeInteger(addressId) && addressId > 0 && address.is_complete !== false);
   }
 
-  function checkoutReady(data, preferences, expectedPoint) {
+  // Fixed codes only: why a prepared checkout still needs the member's review.
+  // They carry no checkout data and are safe to show, store and count.
+  function checkoutReviewReasons(data, preferences, expectedPoint) {
     const selected = data?.checkout?.components;
-    return Boolean(
-      selected?.payment_method?.selected_payment_method &&
-      selected?.shipping_address?.address &&
-      checkoutDeliveryReady(data, preferences, expectedPoint) &&
-      (selected?.shipping_contact?.is_receiver_phone_number_required !== true ||
-        typeof selected.shipping_contact.phone_number === "string" && selected.shipping_contact.phone_number.trim()) &&
-      selected?.pay_button_v2?.payments_available === true &&
-      preferences.payment !== "wallet" &&
-      (preferences.payment === "vinted" || selectedCheckoutPayment(data) === preferences.payment)
-    );
+    const reasons = [];
+    if (!selected?.payment_method?.selected_payment_method) reasons.push("payment_not_selected");
+    if (!selected?.shipping_address?.address) reasons.push("address_missing");
+    if (!checkoutDeliveryReady(data, preferences, expectedPoint)) {
+      reasons.push(preferences.shipping !== "pickup" ? "delivery_not_confirmed"
+        : checkoutPickupMatches(data, expectedPoint) ? "address_incomplete" : "pickup_point_not_confirmed");
+    }
+    if (selected?.shipping_contact?.is_receiver_phone_number_required === true &&
+        !(typeof selected.shipping_contact.phone_number === "string" && selected.shipping_contact.phone_number.trim())) reasons.push("phone_required");
+    if (selected?.pay_button_v2?.payments_available !== true) reasons.push("payments_unavailable");
+    if (preferences.payment === "wallet") reasons.push("wallet_review");
+    else if (preferences.payment !== "vinted" && selectedCheckoutPayment(data) !== preferences.payment)
+      reasons.push(checkoutPaymentChoice(data, preferences.payment) ? "payment_not_applied" : "payment_not_offered");
+    return reasons;
+  }
+
+  function checkoutReady(data, preferences, expectedPoint) {
+    return checkoutReviewReasons(data, preferences, expectedPoint).length === 0;
   }
 
   function checkoutBuildMatchesPreferences(data, preferences, phoneNumber) {
@@ -695,23 +721,39 @@
       return { ok: false, code: "checkout_account_mismatch", error: "Open Vinted with the account linked to Vintrack before starting checkout." };
     }
 
-    const conversationResult = await checkoutRequest("transactionMs", "buy conversation", {
-      method: "POST",
-      url: `${window.location.origin}/api/v2/conversations`,
-      referrer: itemUrl,
-      body: {
-        initiator: "buy",
-        item_id: itemId,
-        opposite_user_id: sellerId,
-      },
-    });
+    // Vinted creates the purchase transaction through its messaging service.
+    // The call returns the existing transaction when one is already open.
+    const hostname = window.location.hostname;
+    let conversationResult = hostname.startsWith("www.")
+      ? await checkoutRequest("transactionMs", "buy inquiry", {
+          method: "POST",
+          url: `https://api.${hostname.slice(4)}/messaging/main/inquiries`,
+          crossOrigin: true,
+          body: { item_ids: [String(itemId)], receiver_id: String(sellerId) },
+        })
+      : { ok: false, statusCode: 404 };
+    // A 404 means this region does not serve that route, so nothing was
+    // created there. Only then use the earlier conversation endpoint.
+    if (!conversationResult.ok && conversationResult.statusCode === 404) {
+      conversationResult = await checkoutRequest("transactionMs", "buy conversation", {
+        method: "POST",
+        url: `${window.location.origin}/api/v2/conversations`,
+        referrer: itemUrl,
+        body: {
+          initiator: "buy",
+          item_id: itemId,
+          opposite_user_id: sellerId,
+        },
+      });
+    }
     if (!conversationResult.ok) {
       return conversationResult;
     }
 
     // Conversation, item and user IDs are unrelated to the purchase transaction.
     // Only explicit transaction fields may select the next checkout request.
-    const rawTransactionId = conversationResult.data?.conversation?.transaction?.id ??
+    const rawTransactionId = conversationResult.data?.transaction_id ??
+      conversationResult.data?.conversation?.transaction?.id ??
       conversationResult.data?.transaction?.id;
     const transactionId = typeof rawTransactionId === "number" ? rawTransactionId
       : typeof rawTransactionId === "string" && /^[1-9]\d*$/.test(rawTransactionId) ? Number(rawTransactionId) : 0;
@@ -881,7 +923,8 @@
     }
 
     const selected = updateResult.data?.checkout?.components;
-    const ready = checkoutReady(updateResult.data, preferences, pickupPoint);
+    const reviewReasons = checkoutReviewReasons(updateResult.data, preferences, pickupPoint);
+    const ready = reviewReasons.length === 0;
     const prepared = {
       ok: true,
       status: ready ? "checkout_prepared" : "checkout_review_required",
@@ -893,6 +936,7 @@
       shippingOrderId,
       timings,
     };
+    if (!ready) prepared.reviewReasons = reviewReasons;
     if (!preferences.autoCheckout) return prepared;
     prepared.status = "checkout_review_required";
     prepared.autoCheckoutReason = "Review the checkout: payment method, delivery or price could not be verified. No automatic payment was started.";
@@ -903,10 +947,22 @@
       prepared.autoCheckoutReason = "Vinted could not confirm your saved pickup point and its shipping rate. Select a pickup point in Vinted and finish manually. No automatic payment was started.";
     const currentChecksum = findStringByPaths(updateResult.data, [["checksum"], ["checkout", "checksum"]]);
     // Contact updates may change the quote. Do not pay against an earlier state.
+    const cardSignals = preferences.payment === "card" && (updateResult.data?.checkout?.adyen_protect_signals_enabled === true || updateResult.data?.adyen_protect_signals_enabled === true);
+    const cardChanged = preferences.payment === "card" && paymentChoice && String(paymentChoice.card_id) !== String(selectedCardId(selected?.payment_method?.selected_payment_method));
+    const finalChoice = checkoutPaymentChoice(updateResult.data, preferences.payment);
     if (!ready || phoneNumber || total === null || total > preferences.autoCheckout.maxTotalMinor ||
-        !currentChecksum || !checkoutPaymentChoice(updateResult.data, preferences.payment) ||
-        (preferences.payment === "card" && (updateResult.data?.checkout?.adyen_protect_signals_enabled === true || updateResult.data?.adyen_protect_signals_enabled === true ||
-          paymentChoice && String(paymentChoice.card_id) !== String(selectedCardId(selected?.payment_method?.selected_payment_method))))) return prepared;
+        !currentChecksum || !finalChoice || cardSignals || cardChanged) {
+      const currencyMatches = updateResult.data?.checkout?.components?.pay_button_v2?.total?.price?.currency_code === preferences.autoCheckout.currency;
+      prepared.reviewReasons = [...reviewReasons,
+        ...(phoneNumber ? ["contact_updated"] : []),
+        ...(!currencyMatches ? ["currency_mismatch"] : total === null ? ["total_not_verified"] : total > preferences.autoCheckout.maxTotalMinor ? ["over_spending_limit"] : []),
+        ...(!currentChecksum ? ["checksum_missing"] : []),
+        ...(ready && !finalChoice ? ["payment_not_offered"] : []),
+        ...(cardSignals ? ["card_signals_required"] : []),
+        ...(cardChanged ? ["card_changed"] : []),
+      ];
+      return prepared;
+    }
     prepared.status = "payment_outcome_unknown";
     prepared.autoCheckoutReason = "A payment request was sent but its outcome could not be verified. Check Vinted; do not start it again.";
     try {

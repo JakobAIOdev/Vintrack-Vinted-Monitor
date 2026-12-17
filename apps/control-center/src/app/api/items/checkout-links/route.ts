@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { guardCheckoutConsent } from "@/lib/checkout-consent.server";
 import { NextRequest, NextResponse } from "next/server";
 import { logAuditEvent } from "@/lib/audit";
+import { parseCheckoutReviewReasons } from "@/lib/checkout";
 import { queueCheckoutNotification } from "@/lib/checkout-notifications.server";
 import { allowBrowserCheckoutNotification } from "@/lib/checkout-notification-limit.server";
 
@@ -68,7 +69,9 @@ export async function POST(req: NextRequest) {
             purchase_id?: unknown;
             monitor_id?: unknown;
             checkout_url?: unknown;
+            review_reasons?: unknown;
         };
+        const reviewReasons = parseCheckoutReviewReasons(parsed.review_reasons);
         const res = await fetch(`${API_URL}/api/items/checkout-links`, {
             method: "POST",
             headers: {
@@ -109,6 +112,11 @@ export async function POST(req: NextRequest) {
                 http_status: res.status,
                 seller_id: parsed.seller_id ?? null,
                 checkout_status: parsed.status ?? null,
+                // Fixed codes: which readiness check sent this checkout to
+                // review. Lets operators see why preparation falls short.
+                ...(reviewReasons.length
+                    ? { review_reasons: reviewReasons }
+                    : {}),
             },
         });
         return NextResponse.json(data, { status: res.status });

@@ -90,6 +90,7 @@ export type BrowserBuyResult =
           paymentUrl?: string;
           autoCheckoutReason?: string;
           ready?: boolean;
+          reviewReasons?: string[];
           timings?: Record<string, number>;
       }
     | {
