@@ -2309,6 +2309,32 @@ func writeMessagingError(w http.ResponseWriter, action string, err error) {
 	}
 }
 
+// writeNotificationsError answers a failed notification request with a
+// fixed, sanitized message. Like writeMessagingError it never changes the
+// linked session's status: notifications are an auxiliary read on the API
+// host, and a refusal there does not prove the session itself expired. The
+// account check owns that decision.
+func writeNotificationsError(w http.ResponseWriter, err error) {
+	log.Printf("[server] fetch notifications failed: %v", err)
+	switch status := vinted.UpstreamStatus(err); status {
+	case http.StatusTooManyRequests:
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+			"error": "Vinted notifications are temporarily rate limited.",
+			"code":  "vinted_rate_limited",
+		})
+	case http.StatusUnauthorized, http.StatusForbidden:
+		writeJSON(w, http.StatusBadGateway, map[string]string{
+			"error": "Vinted refused the notification request for the linked session.",
+			"code":  "vinted_notifications_rejected",
+		})
+	default:
+		writeJSON(w, http.StatusBadGateway, map[string]string{
+			"error": "Vinted notifications are temporarily unavailable.",
+			"code":  "vinted_notifications_unavailable",
+		})
+	}
+}
+
 func (s *Server) handleNotifications(w http.ResponseWriter, r *http.Request) {
 	sess, client, ok := s.getSessionAndClient(r, w)
 	if !ok {
@@ -2331,38 +2357,7 @@ func (s *Server) handleNotifications(w http.ResponseWriter, r *http.Request) {
 
 	notifications, err := client.GetNotifications(page, perPage)
 	if err != nil {
-		switch vinted.UpstreamStatus(err) {
-		case http.StatusUnauthorized, http.StatusForbidden:
-			if sess.BrowserLinked {
-				sess.Status = "needs_browser_sync"
-				sess.InvalidReason = "notifications_auth_rejected"
-				s.storeSessionUpdate(sess)
-				writeJSON(w, http.StatusForbidden, map[string]interface{}{
-					"error":                 "The linked Vinted session needs to be refreshed from your browser.",
-					"code":                  "vinted_session_refresh_required",
-					"requires_browser_sync": true,
-				})
-			} else {
-				sess.Status = "needs_browser_reauth"
-				sess.InvalidReason = "notifications_auth_rejected"
-				s.storeSessionUpdate(sess)
-				writeJSON(w, http.StatusForbidden, map[string]interface{}{
-					"error":                   "The Vinted session has expired. Please refresh or update the linked session.",
-					"code":                    "vinted_session_reauth_required",
-					"requires_browser_reauth": true,
-				})
-			}
-		case http.StatusTooManyRequests:
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{
-				"error": "Vinted notifications are temporarily rate limited.",
-				"code":  "vinted_rate_limited",
-			})
-		default:
-			writeJSON(w, http.StatusBadGateway, map[string]string{
-				"error": "Vinted notifications are temporarily unavailable.",
-				"code":  "vinted_notifications_unavailable",
-			})
-		}
+		writeNotificationsError(w, err)
 		return
 	}
 
