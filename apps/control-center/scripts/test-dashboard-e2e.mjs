@@ -30,7 +30,13 @@ const env = {
 delete env.FORCE_COLOR;
 
 // Both projects mutate the same monitor fixtures. Reseed before each browser.
-for (const project of ["chromium", "mobile-chrome"]) {
+// CI runs each project in its own job (and database) via DASHBOARD_E2E_PROJECTS.
+const projects = (process.env.DASHBOARD_E2E_PROJECTS || "chromium,mobile-chrome")
+    .split(",")
+    .map((project) => project.trim())
+    .filter(Boolean);
+
+for (const project of projects) {
     const result = spawnSync(
         process.execPath,
         [
