@@ -95,6 +95,9 @@ func (s *persistentStore) FeatureAccess(ctx context.Context, userID string, feat
 		if feature == "auto_messages" {
 			parentFeature = "chats"
 		}
+		if feature == "relist_listings" {
+			parentFeature = "your_listings"
+		}
 		parent, err := s.FeatureAccess(ctx, userID, parentFeature)
 		if err != nil {
 			return FeatureAccess{}, err

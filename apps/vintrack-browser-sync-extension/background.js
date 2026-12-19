@@ -833,6 +833,7 @@ function formatRuntimeState(storage) {
   return {
     installed: true,
     checkoutPrepareVersion: 8,
+    relistVersion: 1,
     version: extensionApi.runtime.getManifest().version || "",
     configured: Boolean(storage.browserLinkToken && storage.vintrackAppOrigin),
     companionMode:
@@ -1942,6 +1943,54 @@ function validPayPalPaymentUrl(raw) {
   } catch { return false; }
 }
 
+const relistInFlight = new Set();
+
+// Runs one relist step in a Vinted tab of the listing's region. The step is
+// one request sequence; Vintrack decides whether and when to run the next.
+async function handleBrowserRelist(payload) {
+  const step = payload?.step;
+  const domain = sanitizeDomain(String(payload?.domain || ""));
+  const accountId = Number(payload?.accountId || 0);
+  const sourceItemId = Number(payload?.sourceItemId || 0);
+  const photos = Array.isArray(payload?.photos) ? payload.photos : [];
+  if (
+    !["delete", "create"].includes(step) ||
+    !isVintedDomain(domain) ||
+    ![accountId, sourceItemId].every((id) => Number.isSafeInteger(id) && id > 0) ||
+    (step === "create" && (
+      !payload?.item || typeof payload.item !== "object" ||
+      photos.length === 0 || photos.length > 20
+    ))
+  ) {
+    return { ok: false, code: "rejected" };
+  }
+  const key = `${domain}:${accountId}:${sourceItemId}`;
+  if (relistInFlight.has(key)) {
+    return { ok: false, code: "network", error: "This relist step is already running." };
+  }
+  relistInFlight.add(key);
+  try {
+    let tabId;
+    try {
+      ({ tabId } = await ensureVintedBuyTab(`https://${domain}/`));
+    } catch {
+      // Nothing was sent to Vinted.
+      return { ok: false, code: "network", tab: "unavailable" };
+    }
+    try {
+      const result = await extensionApi.tabs.sendMessage(tabId, {
+        type: "VINTRACK_RUN_RELIST_STEP",
+        payload: { step, domain, accountId, sourceItemId, item: payload.item, photos },
+      });
+      return result && typeof result === "object" ? result : { ok: false, code: step === "create" ? "uncertain" : "network" };
+    } catch {
+      return { ok: false, code: step === "create" ? "uncertain" : "network" };
+    }
+  } finally {
+    relistInFlight.delete(key);
+  }
+}
+
 async function handleBrowserBuy(payload) {
   const itemId = Number(payload?.itemId || 0);
   const sellerId = Number(payload?.sellerId || 0);
@@ -2892,6 +2941,17 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
       await extensionApi.storage.local.set({ [STORAGE_KEYS.theme]: theme });
       sendResponse({ ok: true, theme });
+      return;
+    }
+
+    if (message?.type === "VINTRACK_EXTENSION_RELIST") {
+      const config = await getConfig();
+      const configuredOrigin = allowedAppOrigin(config[STORAGE_KEYS.appOrigin]);
+      if (!configuredOrigin || !isAllowedAppSender(sender, configuredOrigin)) {
+        sendResponse({ ok: false, code: "network", error: "Unauthorized extension sender" });
+        return;
+      }
+      sendResponse(await handleBrowserRelist(message.payload));
       return;
     }
 

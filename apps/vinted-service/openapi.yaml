@@ -555,6 +555,266 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "502":
           $ref: "#/components/responses/UpstreamError"
+  /api/items/relist:
+    get:
+      tags: [Items]
+      summary: List the member's unfinished relists and those finished in the last day
+      responses:
+        "200":
+          description: Relist jobs, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobs]
+                properties:
+                  jobs:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RelistJob"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Items]
+      summary: Delete one of the member's own live listings and upload it again
+      description: >-
+        Stores a snapshot of the listing and its photos before anything is
+        deleted. With executor `server` the service then deletes the listing
+        and uploads it again. With executor `browser` it stops after the
+        snapshot; the member's browser runs the steps through
+        `/api/items/relist/{id}/browser/claim` and `/browser/report`. A run that
+        stops after the delete is kept and can be retried. A Vinted security
+        check stops the run; it is never solved automatically.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item_id]
+              properties:
+                item_id:
+                  type: integer
+                  format: int64
+                executor:
+                  type: string
+                  enum: [server, browser]
+                  default: server
+                price:
+                  type: string
+                  pattern: "^[0-9]{1,6}(\\.[0-9]{1,2})?$"
+                  description: >-
+                    Optional price for the new listing, in the listing's
+                    currency. It is stored with the snapshot before anything
+                    is deleted. Omit to keep the current price.
+      responses:
+        "200":
+          description: The job as far as it got. `error_code` says why an unfinished job stopped.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job:
+                    $ref: "#/components/schemas/RelistJob"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The Vinted session needs to be refreshed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The listing already has an unfinished relist, or too many relists are unfinished.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: The listing is not the member's own live listing. Nothing was stored or deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: The daily relist limit or the interval between relists was reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          $ref: "#/components/responses/UpstreamError"
+        "503":
+          description: Vinted asked for a security check, rate limited or declined the request. Nothing was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/items/relist/{id}/retry:
+    post:
+      tags: [Items]
+      summary: Continue an unfinished relist from where it stopped
+      parameters:
+        - $ref: "#/components/parameters/RelistId"
+      responses:
+        "200":
+          description: The job as far as it got.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job:
+                    $ref: "#/components/schemas/RelistJob"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The relist is already running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/items/relist/{id}/browser/claim:
+    post:
+      tags: [Items]
+      summary: Lease an unfinished relist and return the next step for the member's browser
+      description: >-
+        `delete` and `create` name the step the browser runs once and then
+        reports. `create` carries the listing and its stored photos, base64
+        encoded. `done` means the relist is finished; `blocked` means it stopped
+        before a browser step, with the reason in the job's `error_code`. A
+        relist that may already have been uploaded is looked up first.
+      parameters:
+        - $ref: "#/components/parameters/RelistId"
+      responses:
+        "200":
+          description: The next step.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [step]
+                properties:
+                  step:
+                    type: string
+                    enum: [delete, create, done, blocked]
+                  job:
+                    $ref: "#/components/schemas/RelistJob"
+                  domain:
+                    type: string
+                  account_id:
+                    type: integer
+                    format: int64
+                  source_item_id:
+                    type: integer
+                    format: int64
+                  item:
+                    type: object
+                    additionalProperties: true
+                  photos:
+                    type: array
+                    items:
+                      type: object
+                      required: [content_type, data]
+                      properties:
+                        content_type:
+                          type: string
+                          enum: [image/jpeg, image/png, image/webp]
+                        data:
+                          type: string
+                          format: byte
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The relist is already running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/items/relist/{id}/browser/report:
+    post:
+      tags: [Items]
+      summary: Record the outcome of the step the member's browser ran
+      parameters:
+        - $ref: "#/components/parameters/RelistId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [step, ok]
+              properties:
+                step:
+                  type: string
+                  enum: [delete, create]
+                ok:
+                  type: boolean
+                new_item_id:
+                  type: integer
+                  format: int64
+                  description: Required for a successful `create`.
+                error_code:
+                  type: string
+                  enum: [challenge, session, rate_limited, rejected, network, uncertain, account_changed, upstream]
+                  description: Any other value is stored as `upstream`.
+      responses:
+        "200":
+          description: The job after the report.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job:
+                    $ref: "#/components/schemas/RelistJob"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The reported step is not the one currently claimed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/items/relist/{id}:
+    delete:
+      tags: [Items]
+      summary: Discard a relist whose original listing was never deleted
+      parameters:
+        - $ref: "#/components/parameters/RelistId"
+      responses:
+        "200":
+          description: Relist discarded and its stored photos removed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The original listing was already deleted; retry the relist instead.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/catalog/brands:
     get:
       tags: [Catalog]
@@ -846,6 +1106,14 @@ components:
       description: Vinted messaging conversation UUID.
       schema:
         $ref: "#/components/schemas/ConversationId"
+    RelistId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
     PerPage:
       name: per_page
       in: query
@@ -938,6 +1206,49 @@ components:
         captcha_url:
           type: string
           format: uri
+    RelistJob:
+      type: object
+      required: [id, account_id, domain, source_item_id, stage, title, attempts, running, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        account_id:
+          type: integer
+          format: int64
+        domain:
+          type: string
+        source_item_id:
+          type: integer
+          format: int64
+        new_item_id:
+          type: integer
+          format: int64
+        stage:
+          type: string
+          enum: [snapshotted, deleted, completed, discarded]
+          description: "`snapshotted`: the original is still live. `deleted`: the original is gone and the listing is not uploaded yet."
+        error_code:
+          type: string
+          enum: [challenge, session, rate_limited, denied, rejected, not_relistable, network, uncertain, account_changed, upstream, storage]
+        title:
+          type: string
+        attempts:
+          type: integer
+        running:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
     StatusResponse:
       type: object
       required: [status]

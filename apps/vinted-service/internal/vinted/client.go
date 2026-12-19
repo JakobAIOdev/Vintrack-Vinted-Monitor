@@ -2756,7 +2756,7 @@ func (c *Client) doGetWardrobe(vintedUserID int64, page, perPage int, order stri
 	log.Printf("[vinted] GET /api/v2/wardrobe/%d/items?page=%d&per_page=%d&order=%s -> %d (%d bytes)", vintedUserID, page, perPage, order, resp.StatusCode, len(body))
 
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncate(string(body), 300))
+		return nil, withRetryAfter(vintedHTTPError("wardrobe", resp.StatusCode, string(body)), resp.Header)
 	}
 
 	var wardrobe WardrobeResponse

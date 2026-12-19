@@ -496,6 +496,7 @@ maintained app directory.
 | [Configuration](docs/configuration.md) | Authentication, URLs, notifications, proxies, and tuning |
 | [Browser extension](docs/browser-extension.md) | Demo, localhost, and self-hosted Chrome/Firefox installation |
 | [Account automations](docs/account-automations.md) | Set up automatic offers and messages |
+| [Relist listings](docs/relist-listings.md) | Delete and upload one of your listings again |
 | [Oneclick checkout](docs/checkout-module.md) | Enable checkout, delivery and payment preferences |
 | [Checkout notifications](docs/checkout-notifications.md) | Configure admin Discord checkout notifications |
 | [Extension privacy](docs/browser-extension-privacy.md) | Data use, storage and deletion |

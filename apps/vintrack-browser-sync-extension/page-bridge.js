@@ -355,6 +355,11 @@
       headers.set("Content-Type", "application/json");
     }
 
+    if (input.uploadForm) {
+      headers.set("X-Upload-Form", "true");
+      headers.set("X-Enable-Dynamic-Attribute-Condition", "true");
+    }
+
     if (input.incogniaRequestToken) {
       headers.set("X-Incognia-Request-Token", input.incogniaRequestToken);
     }
@@ -1000,6 +1005,144 @@
     return prepared;
   }
 
+  // Relist: delete a listing of the open account, or upload a stored copy of
+  // it again. Vintrack hands over one step at a time and records its outcome;
+  // nothing here repeats a request. A security check is left to the member.
+  const RELIST_PHOTO_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+
+  function relistFailureCode(result) {
+    if (result.code === "datadome_challenge") return "challenge";
+    if (result.statusCode === 401 || result.messageCode === "user_login_required" || result.messageCode === "invalid_authentication_token") return "session";
+    if (result.statusCode === 429) return "rate_limited";
+    if (result.statusCode >= 500) return "upstream";
+    if (result.statusCode >= 400) return "rejected";
+    return "upstream";
+  }
+
+  function relistFailure(result) {
+    return {
+      ok: false,
+      code: relistFailureCode(result),
+      statusCode: result.statusCode || 0,
+      ...(result.messageCode ? { messageCode: result.messageCode } : {}),
+    };
+  }
+
+  function relistBlob(photo) {
+    const extension = RELIST_PHOTO_TYPES[photo?.content_type];
+    if (!extension || typeof photo?.data !== "string" || !photo.data) return null;
+    const binary = atob(photo.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return { blob: new Blob([bytes], { type: photo.content_type }), extension };
+  }
+
+  async function uploadRelistPhoto(photo, index) {
+    const file = relistBlob(photo);
+    if (!file) return { ok: false, code: "rejected", statusCode: 0 };
+    const form = new FormData();
+    form.append("photo[type]", "item");
+    form.append("photo[temp_uuid]", crypto.randomUUID());
+    form.append("photo[file]", file.blob, `photo-${index + 1}.${file.extension}`);
+    const headers = new Headers({
+      "Accept": "application/json, text/plain, */*",
+      "Locale": localeFromHost(window.location.hostname),
+      "X-Platform": "web",
+      "X-Portal": portalFromHost(window.location.hostname),
+    });
+    const csrfToken = extractCsrfToken();
+    if (csrfToken) headers.set("X-Csrf-Token", csrfToken);
+    const anonId = readCookie("anon_id");
+    if (anonId) headers.set("X-Anon-Id", anonId);
+    let response;
+    try {
+      response = await fetch(`${window.location.origin}/api/v2/photos`, {
+        method: "POST",
+        headers,
+        body: form,
+        credentials: "include",
+        redirect: "error",
+        referrer: `${window.location.origin}/items/new`,
+        referrerPolicy: "strict-origin-when-cross-origin",
+      });
+    } catch {
+      return { ok: false, code: "network", statusCode: 0 };
+    }
+    const text = await response.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch {}
+    if (!response.ok) {
+      const lower = text.toLowerCase();
+      return relistFailure({
+        code: lower.includes("captcha-delivery.com") ? "datadome_challenge" : "",
+        statusCode: response.status,
+        messageCode: data && typeof data.message_code === "string" && /^[a-z0-9_]{1,64}$/.test(data.message_code) ? data.message_code : "",
+      });
+    }
+    const id = Number(data?.id);
+    return Number.isSafeInteger(id) && id > 0 ? { ok: true, id } : { ok: false, code: "upstream", statusCode: response.status };
+  }
+
+  async function runRelistStep(payload) {
+    const accountId = Number(payload?.accountId || 0);
+    const sourceItemId = Number(payload?.sourceItemId || 0);
+    if (!Number.isSafeInteger(accountId) || accountId <= 0 || !Number.isSafeInteger(sourceItemId) || sourceItemId <= 0 ||
+        payload?.domain !== window.location.hostname) {
+      return { ok: false, code: "account_changed" };
+    }
+    const account = await getBrowserAccount();
+    if (!account.ok) return relistFailure(account);
+    if (Number(account.accountId) !== accountId) return { ok: false, code: "account_changed" };
+
+    if (payload.step === "delete") {
+      const result = await vintedRequest("relist delete", {
+        method: "POST",
+        url: `${window.location.origin}/api/v2/items/${sourceItemId}/delete`,
+        referrer: `${window.location.origin}/items/${sourceItemId}`,
+        redirect: "error",
+        body: {},
+      }).catch(() => ({ ok: false, code: "network", statusCode: 0 }));
+      if (result.ok) return { ok: true };
+      // A listing that is already gone counts as deleted.
+      if (result.statusCode === 404 && result.messageCode) return { ok: true };
+      return result.code === "network" ? { ok: false, code: "network" } : relistFailure(result);
+    }
+
+    if (payload.step !== "create" || !payload.item || typeof payload.item !== "object" ||
+        !Array.isArray(payload.photos) || payload.photos.length === 0 || payload.photos.length > 20) {
+      return { ok: false, code: "rejected" };
+    }
+    const assigned = [];
+    for (let index = 0; index < payload.photos.length; index += 1) {
+      const uploaded = await uploadRelistPhoto(payload.photos[index], index);
+      if (!uploaded.ok) return uploaded;
+      assigned.push({ id: uploaded.id, orientation: 0 });
+    }
+    let created;
+    try {
+      created = await vintedRequest("relist create", {
+        method: "POST",
+        url: `${window.location.origin}/api/v2/item_upload/items`,
+        referrer: `${window.location.origin}/items/new`,
+        redirect: "error",
+        uploadForm: true,
+        body: {
+          item: { ...payload.item, assigned_photos: assigned },
+          feedback_id: null,
+          push_up: false,
+          parcel: null,
+          upload_session_id: crypto.randomUUID(),
+        },
+      });
+    } catch {
+      // The request may have reached Vinted.
+      return { ok: false, code: "uncertain" };
+    }
+    if (!created.ok) return relistFailure(created);
+    const newItemId = Number(created.data?.item?.id || created.data?.id || 0);
+    return Number.isSafeInteger(newItemId) && newItemId > 0 ? { ok: true, newItemId } : { ok: false, code: "uncertain" };
+  }
+
   window.addEventListener("message", (event) => {
     if (event.source !== window || !event.data?.type) {
       return;
@@ -1027,6 +1170,19 @@
       }).catch(() => window.postMessage({ type: "VINTRACK_PAGE_CHECKOUT_CONTEXT_RESPONSE", payload:
         { ok: false, error: "Vinted checkout context is unavailable.", requestId }
       }, window.location.origin));
+      return;
+    }
+
+    if (event.data.type === "VINTRACK_PAGE_RELIST_REQUEST") {
+      if (event.origin !== window.location.origin) return;
+      const requestId = event.data.payload?.requestId;
+      if (!requestId) return;
+      runRelistStep(event.data.payload)
+        .catch(() => ({ ok: false, code: event.data.payload?.step === "create" ? "uncertain" : "network" }))
+        .then((result) => window.postMessage(
+          { type: "VINTRACK_PAGE_RELIST_RESPONSE", payload: { ...result, requestId } },
+          window.location.origin,
+        ));
       return;
     }
 

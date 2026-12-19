@@ -8,6 +8,7 @@ export const FEATURE_KEYS = [
     "free_proxy_pool",
     "vinted_account",
     "your_listings",
+    "relist_listings",
     "liked_items",
     "chats",
     "offers",
@@ -111,6 +112,16 @@ export const FEATURE_DEFINITIONS: readonly FeatureDefinition[] = [
         dependencies: ["vinted_account"],
     },
     {
+        key: "relist_listings",
+        label: "Relist Listings",
+        description:
+            "Let members delete one of their own live listings and upload it again in one step, so it appears as new.",
+        disabledEffect:
+            "Hides the Relist action and blocks new relists and retries. Stored relist snapshots are kept.",
+        group: "Vinted account",
+        dependencies: ["your_listings"],
+    },
+    {
         key: "liked_items",
         label: "Liked Items",
         description:
@@ -189,7 +200,7 @@ export function isFeatureKey(value: string): value is FeatureKey {
 export function defaultFeaturePolicy(feature: FeatureKey): FeaturePolicy {
     return {
         feature,
-        enabled: feature !== "free_proxy_pool",
+        enabled: feature !== "free_proxy_pool" && feature !== "relist_listings",
         roles: { free: true, premium: true, admin: true },
         revision: 0,
         updatedAt: null,

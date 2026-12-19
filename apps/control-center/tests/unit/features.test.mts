@@ -100,3 +100,14 @@ test("enabled policies allow all fixed roles when dependencies are enabled", () 
         }
     }
 });
+
+test("relisting starts disabled and depends on Your Listings", () => {
+    assert.equal(defaultFeaturePolicy("relist_listings").enabled, false);
+    const state = policies({ your_listings: { enabled: false } });
+    assert.deepEqual(resolveFeatureAccess("relist_listings", "free", state), {
+        allowed: false,
+        feature: "relist_listings",
+        reason: "dependency_disabled",
+        dependency: "your_listings",
+    });
+});

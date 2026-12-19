@@ -77,6 +77,7 @@ model User {
   assigned_github_sponsorships github_sponsorships[]
   price_watches                price_watches[]
   account_automation_attempts  account_automation_attempts[]
+  listing_relist_jobs          listing_relist_jobs[]
 
   @@index([name])
   @@index([createdAt])
@@ -355,6 +356,41 @@ model account_automation_attempts {
   @@unique([user_id, account_id, domain, item_id, kind])
   @@index([user_id, account_id, domain, created_at])
   @@index([monitor_id, created_at])
+}
+
+// A relist of one of the member's own listings. Owned by vinted-service; the
+// partial unique index on open jobs lives in the migration.
+model listing_relist_jobs {
+  id             BigInt                  @id @default(autoincrement())
+  user_id        String
+  user           User                    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  account_id     BigInt
+  domain         String                  @db.VarChar(255)
+  source_item_id BigInt
+  new_item_id    BigInt?
+  stage          String                  @default("snapshotted") @db.VarChar(20)
+  error_code     String                  @default("") @db.VarChar(40)
+  title          String                  @db.VarChar(200)
+  snapshot       Json
+  attempts       Int                     @default(0)
+  claimed_until  DateTime?               @db.Timestamp(6)
+  created_at     DateTime                @default(now()) @db.Timestamp(6)
+  updated_at     DateTime                @default(now()) @db.Timestamp(6)
+  deleted_at     DateTime?               @db.Timestamp(6)
+  completed_at   DateTime?               @db.Timestamp(6)
+  photos         listing_relist_photos[]
+
+  @@index([user_id, account_id, domain, created_at])
+}
+
+model listing_relist_photos {
+  job_id       BigInt
+  job          listing_relist_jobs @relation(fields: [job_id], references: [id], onDelete: Cascade)
+  position     Int                 @db.SmallInt
+  content_type String              @db.VarChar(20)
+  data         Bytes
+
+  @@id([job_id, position])
 }
 
 model free_proxies {

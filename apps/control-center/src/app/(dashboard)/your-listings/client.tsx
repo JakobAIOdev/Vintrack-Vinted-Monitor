@@ -1,7 +1,7 @@
 "use client";
 
 import { LinkAccountPrompt } from "@/components/account/link-account-prompt";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { toast } from "sonner";
 import {
@@ -11,7 +11,9 @@ import {
     Eye,
     Heart,
     Layers3,
+    LoaderCircle,
     RefreshCw,
+    Repeat2,
     Store,
 } from "lucide-react";
 import { useVintedAccount } from "@/components/account-provider";
@@ -33,6 +35,12 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import {
+    isOpenRelist,
+    OpenRelists,
+    RelistDialog,
+    useRelists,
+} from "@/components/listings/relist";
 
 type WardrobeItem = {
     id: number;
@@ -129,7 +137,20 @@ function openListing(url: string) {
     window.open(url, "_blank", "noopener,noreferrer");
 }
 
-export function YourListingsClient() {
+function canRelist(item: WardrobeItem) {
+    return (
+        !item.is_draft &&
+        !item.is_closed &&
+        !item.is_reserved &&
+        !item.is_hidden
+    );
+}
+
+export function YourListingsClient({
+    relistEnabled,
+}: {
+    relistEnabled: boolean;
+}) {
     const { linked, loading: accountLoading } = useVintedAccount();
     const [items, setItems] = useState<WardrobeItem[]>([]);
     const [pagination, setPagination] = useState<WardrobePagination | null>(
@@ -138,43 +159,155 @@ export function YourListingsClient() {
     const [loading, setLoading] = useState(true);
     const [page, setPage] = useState(1);
 
-    const fetchListings = useCallback(async (pageNum: number) => {
-        setLoading(true);
-        try {
-            const res = await fetch(
-                `/api/items/wardrobe?page=${pageNum}&per_page=20`,
-            );
-            const data = (await res.json()) as WardrobeResponse & {
-                error?: string;
-            };
+    // Relisted listings shown before Vinted's wardrobe lists them: a new
+    // listing can take a few seconds to appear there.
+    const pendingRelists = useRef(
+        new Map<
+            number,
+            { item: WardrobeItem; sourceId: number; until: number }
+        >(),
+    );
 
-            if (!res.ok) {
-                throw new Error(
-                    data.error || `Failed to load listings (${res.status})`,
-                );
+    const mergePending = useCallback(
+        (fetched: WardrobeItem[], pageNum: number) => {
+            const now = Date.now();
+            const ids = new Set(fetched.map((item) => item.id));
+            for (const [id, entry] of pendingRelists.current) {
+                if (ids.has(id) || entry.until < now)
+                    pendingRelists.current.delete(id);
             }
+            const pending = [...pendingRelists.current.values()];
+            const sources = new Set(pending.map((entry) => entry.sourceId));
+            const rest = fetched.filter((item) => !sources.has(item.id));
+            return pageNum === 1
+                ? [...pending.map((entry) => entry.item), ...rest]
+                : rest;
+        },
+        [],
+    );
 
-            setItems(data.items || []);
-            setPagination(data.pagination || null);
-        } catch (error) {
-            console.error(error);
-            toast.error(
-                error instanceof Error
-                    ? error.message
-                    : "Failed to load listings",
-            );
-            setItems([]);
-            setPagination(null);
-        } finally {
-            setLoading(false);
-        }
-    }, []);
+    const fetchListings = useCallback(
+        async (pageNum: number, silent = false) => {
+            if (!silent) setLoading(true);
+            try {
+                const res = await fetch(
+                    `/api/items/wardrobe?page=${pageNum}&per_page=20`,
+                );
+                const data = (await res.json()) as WardrobeResponse & {
+                    error?: string;
+                };
+
+                if (!res.ok) {
+                    throw new Error(
+                        data.error || `Failed to load listings (${res.status})`,
+                    );
+                }
+
+                setItems(mergePending(data.items || [], pageNum));
+                setPagination(data.pagination || null);
+            } catch (error) {
+                console.error(error);
+                // A background refresh keeps what is shown.
+                if (silent) return;
+                toast.error(
+                    error instanceof Error
+                        ? error.message
+                        : "Failed to load listings",
+                );
+                setItems([]);
+                setPagination(null);
+            } finally {
+                if (!silent) setLoading(false);
+            }
+        },
+        [mergePending],
+    );
 
     useEffect(() => {
         if (linked) {
             fetchListings(page);
         }
     }, [fetchListings, linked, page]);
+
+    const refreshTimers = useRef<number[]>([]);
+    useEffect(
+        () => () => {
+            for (const timer of refreshTimers.current)
+                window.clearTimeout(timer);
+        },
+        [],
+    );
+
+    const refreshListings = useCallback(
+        (relisted?: { sourceId: number; newId: number; price?: string }) => {
+            if (relisted) {
+                setItems((current) => {
+                    const source = current.find(
+                        (item) => item.id === relisted.sourceId,
+                    );
+                    if (source) {
+                        const now = Math.floor(Date.now() / 1000);
+                        const swapId = (value: string) =>
+                            value.replace(
+                                `/items/${relisted.sourceId}`,
+                                `/items/${relisted.newId}`,
+                            );
+                        pendingRelists.current.set(relisted.newId, {
+                            sourceId: relisted.sourceId,
+                            until: Date.now() + 2 * 60_000,
+                            item: {
+                                ...source,
+                                id: relisted.newId,
+                                url: swapId(source.url),
+                                path: swapId(source.path),
+                                view_count: 0,
+                                favourite_count: 0,
+                                price: relisted.price
+                                    ? {
+                                          ...source.price,
+                                          amount: relisted.price,
+                                      }
+                                    : source.price,
+                                photos: source.photos?.map((photo, index) =>
+                                    index === 0
+                                        ? {
+                                              ...photo,
+                                              high_resolution: {
+                                                  ...photo.high_resolution,
+                                                  timestamp: now,
+                                              },
+                                          }
+                                        : photo,
+                                ),
+                            },
+                        });
+                    }
+                    return mergePending(current, page);
+                });
+            }
+            void fetchListings(page, true);
+            // Vinted lists a new listing after a short delay.
+            for (const delay of [3000, 8000, 20000])
+                refreshTimers.current.push(
+                    window.setTimeout(
+                        () => void fetchListings(page, true),
+                        delay,
+                    ),
+                );
+        },
+        [fetchListings, mergePending, page],
+    );
+    const relists = useRelists(relistEnabled && linked, refreshListings);
+    const [relistTarget, setRelistTarget] = useState<WardrobeItem | null>(null);
+    const openRelistItems = useMemo(
+        () =>
+            new Set(
+                relists.jobs
+                    .filter(isOpenRelist)
+                    .map((job) => job.source_item_id),
+            ),
+        [relists.jobs],
+    );
 
     const totals = useMemo(() => {
         return items.reduce(
@@ -279,6 +412,15 @@ export function YourListingsClient() {
                     </div>
                 ))}
             </div>
+
+            {relistEnabled ? (
+                <OpenRelists
+                    jobs={relists.jobs}
+                    pending={relists.pending}
+                    onRetry={relists.retry}
+                    onDiscard={relists.discard}
+                />
+            ) : null}
 
             <Card className="overflow-hidden py-0">
                 <CardHeader className="border-b py-5">
@@ -398,17 +540,48 @@ export function YourListingsClient() {
                                                 {item.favourite_count ?? 0}
                                             </TableCell>
                                             <TableCell className="text-right max-lg:ml-auto">
-                                                <Button
-                                                    variant="outline"
-                                                    size="sm"
-                                                    disabled={!item.url}
-                                                    onClick={() =>
-                                                        openListing(item.url)
-                                                    }
-                                                >
-                                                    <ArrowUpRight className="h-3.5 w-3.5" />
-                                                    Open
-                                                </Button>
+                                                <div className="flex justify-end gap-2">
+                                                    {relistEnabled &&
+                                                    canRelist(item) ? (
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            disabled={
+                                                                relists.pending !==
+                                                                    null ||
+                                                                openRelistItems.has(
+                                                                    item.id,
+                                                                )
+                                                            }
+                                                            onClick={() =>
+                                                                setRelistTarget(
+                                                                    item,
+                                                                )
+                                                            }
+                                                        >
+                                                            {relists.pending ===
+                                                            item.id ? (
+                                                                <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                                                            ) : (
+                                                                <Repeat2 className="h-3.5 w-3.5" />
+                                                            )}
+                                                            Relist
+                                                        </Button>
+                                                    ) : null}
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        disabled={!item.url}
+                                                        onClick={() =>
+                                                            openListing(
+                                                                item.url,
+                                                            )
+                                                        }
+                                                    >
+                                                        <ArrowUpRight className="h-3.5 w-3.5" />
+                                                        Open
+                                                    </Button>
+                                                </div>
                                             </TableCell>
                                         </TableRow>
                                     );
@@ -461,6 +634,18 @@ export function YourListingsClient() {
                     </Button>
                 </div>
             ) : null}
+
+            <RelistDialog
+                // A new key starts each listing with its own price.
+                key={relistTarget?.id ?? "none"}
+                target={relistTarget}
+                onCancel={() => setRelistTarget(null)}
+                onConfirm={(price) => {
+                    const target = relistTarget;
+                    setRelistTarget(null);
+                    if (target) void relists.start(target.id, price);
+                }}
+            />
         </div>
     );
 }
