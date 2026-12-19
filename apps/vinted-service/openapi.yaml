@@ -651,6 +651,10 @@ paths:
     get:
       tags: [Messages]
       summary: Proxy Vinted notifications
+      description: >-
+        Reads api.<market>/inbox-notifications/v1/notifications. A refusal or
+        failure answers 502 (or 503 when rate limited) and never changes the
+        linked session's status.
       parameters:
         - $ref: "#/components/parameters/Page"
         - name: per_page
@@ -671,6 +675,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "502":
           $ref: "#/components/responses/UpstreamError"
+        "503":
+          $ref: "#/components/responses/MessagingRateLimited"
   /api/messages/conversations/{id}:
     get:
       tags: [Messages]

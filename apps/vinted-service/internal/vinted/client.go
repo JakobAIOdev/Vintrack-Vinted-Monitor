@@ -3526,38 +3526,21 @@ func (c *Client) EnrichFavorites(favs *FavoritesResponse) {
 	wg.Wait()
 }
 
+// GetNotifications reads the member's notification list. Vinted serves it
+// from the API host (api.<market>/inbox-notifications/v1/notifications); the
+// former www.<market>/web/gateway route now answers 404. A token refresh is
+// attempted only after a definite 401.
 func (c *Client) GetNotifications(page, perPage int) (*NotificationsResponse, error) {
-	notifications, err := c.doGetNotifications(page, perPage)
-	if err == nil {
-		return notifications, nil
-	}
-
-	if shouldAttemptTokenRefresh(err) {
-		if warmErr := c.ForceWarmUp(); warmErr == nil {
-			if retried, retryErr := c.doGetNotifications(page, perPage); retryErr == nil {
-				return retried, nil
-			} else {
-				err = retryErr
-			}
-		}
-	}
-
-	if shouldAttemptTokenRefresh(err) && c.session.RefreshToken != "" {
-		log.Printf("[vinted] get notifications got %v, attempting token refresh...", err)
-		if refreshErr := c.RefreshAccessToken(); refreshErr != nil {
-			log.Printf("[vinted] token refresh failed: %v", refreshErr)
-			return nil, err
-		}
-		return c.doGetNotifications(page, perPage)
-	}
+	var notifications *NotificationsResponse
+	err := c.withMessagingAuthRetry("get notifications", func() error {
+		result, err := c.doGetNotifications(page, perPage)
+		notifications = result
+		return err
+	})
 	return notifications, err
 }
 
 func (c *Client) doGetNotifications(page, perPage int) (*NotificationsResponse, error) {
-	if err := c.WarmUp(); err != nil {
-		log.Printf("[vinted] warmup failed before get notifications: %v", err)
-	}
-
 	if page <= 0 {
 		page = 1
 	}
@@ -3565,28 +3548,20 @@ func (c *Client) doGetNotifications(page, perPage int) (*NotificationsResponse, 
 		perPage = 5
 	}
 
-	u := fmt.Sprintf("https://%s/web/gateway/inbox-notifications/v1/notifications?page=%d&per_page=%d", c.session.Domain, page, perPage)
-	req, err := http.NewRequest("GET", u, nil)
+	host, err := messagingAPIHost(c.session.Domain)
 	if err != nil {
-		return nil, fmt.Errorf("create notifications request: %w", err)
+		return nil, err
 	}
-	req.Header = c.apiHeaders()
-	req.Header.Set("Referer", fmt.Sprintf("https://%s/", c.session.Domain))
-	req.Header.Set("Platform", "web")
-	req.Header.Set("X-Next-App", "marketplace-web")
-
-	resp, err := c.httpClient.Do(req)
+	if err := c.WarmUp(); err != nil {
+		log.Printf("[vinted] warmup failed before get notifications: %v", err)
+	}
+	path := fmt.Sprintf("/inbox-notifications/v1/notifications?page=%d&per_page=%d", page, perPage)
+	body, err := c.doSiteAPIRequest(host, "GET", "fetch notifications", path, "/", nil, http.Header{
+		"Platform":   {"web"},
+		"X-Next-App": {"marketplace-web"},
+	})
 	if err != nil {
-		return nil, fmt.Errorf("notifications request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
-	contentType := resp.Header.Get("Content-Type")
-	log.Printf("[vinted] GET /web/gateway/inbox-notifications/v1/notifications?page=%d&per_page=%d -> %d content_type=%q bytes=%d", page, perPage, resp.StatusCode, contentType, len(body))
-
-	if resp.StatusCode != 200 {
-		return nil, newUpstreamHTTPError("fetch notifications", resp.StatusCode, contentType, body)
+		return nil, err
 	}
 
 	var notifications NotificationsResponse

@@ -229,3 +229,40 @@ func TestInboxRejectsInvalidCursors(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteNotificationsErrorIsSanitized(t *testing.T) {
+	tests := []struct {
+		name   string
+		err    error
+		status int
+		code   string
+	}{
+		{"rate limited", &vinted.UpstreamHTTPError{Operation: "fetch notifications", StatusCode: 429, Message: "synthetic private"}, 503, "vinted_rate_limited"},
+		{"forbidden", &vinted.UpstreamHTTPError{StatusCode: 403, Message: "synthetic private"}, 502, "vinted_notifications_rejected"},
+		{"unauthorized", &vinted.AuthError{StatusCode: 401, Message: "synthetic private"}, 502, "vinted_notifications_rejected"},
+		{"route missing", &vinted.UpstreamHTTPError{StatusCode: 404, Message: "synthetic private"}, 502, "vinted_notifications_unavailable"},
+		{"other", errors.New("parse notifications response: synthetic private"), 502, "vinted_notifications_unavailable"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			writeNotificationsError(response, tt.err)
+			if response.Code != tt.status {
+				t.Fatalf("status = %d, want %d", response.Code, tt.status)
+			}
+			if strings.Contains(response.Body.String(), "synthetic private") {
+				t.Fatalf("response leaks upstream text: %s", response.Body.String())
+			}
+			var body map[string]string
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if body["code"] != tt.code {
+				t.Fatalf("code = %q, want %q", body["code"], tt.code)
+			}
+			if strings.Contains(response.Body.String(), "requires_browser") {
+				t.Fatalf("a notification failure must not ask for a session renewal: %s", response.Body.String())
+			}
+		})
+	}
+}

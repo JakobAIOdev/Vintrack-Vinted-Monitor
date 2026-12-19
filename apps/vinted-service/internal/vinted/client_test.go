@@ -972,7 +972,7 @@ func TestCanReuseWarmup(t *testing.T) {
 	}
 }
 
-func TestGetNotificationsUsesSameOriginGateway(t *testing.T) {
+func TestGetNotificationsUsesAPIHost(t *testing.T) {
 	client, transport := testClient(fakeHTTPResult{
 		status:  200,
 		body:    `{"notifications":[{"id":"notification-1","body":"Test","link":"/inbox"}],"pagination":{}}`,
@@ -992,10 +992,16 @@ func TestGetNotificationsUsesSameOriginGateway(t *testing.T) {
 	}
 
 	request := transport.requests[0]
-	if request.URL.Host != "www.vinted.cz" {
-		t.Fatalf("host = %q, want %q", request.URL.Host, "www.vinted.cz")
+	if request.URL.Host != "api.vinted.cz" {
+		t.Fatalf("host = %q, want %q", request.URL.Host, "api.vinted.cz")
 	}
-	if request.URL.Path != "/web/gateway/inbox-notifications/v1/notifications" {
+	if got := request.Header.Get("Origin"); got != "https://www.vinted.cz" {
+		t.Fatalf("Origin = %q, want https://www.vinted.cz", got)
+	}
+	if got := request.Header.Get("Sec-Fetch-Site"); got != "same-site" {
+		t.Fatalf("Sec-Fetch-Site = %q, want same-site", got)
+	}
+	if request.URL.Path != "/inbox-notifications/v1/notifications" {
 		t.Fatalf("path = %q", request.URL.Path)
 	}
 	if request.URL.Query().Get("page") != "2" || request.URL.Query().Get("per_page") != "7" {
@@ -1010,23 +1016,23 @@ func TestGetNotificationsUsesSameOriginGateway(t *testing.T) {
 }
 
 func TestGetNotificationsSanitizesHTMLForbiddenResponse(t *testing.T) {
-	client, _ := testClient(fakeHTTPResult{
+	client, transport := testClient(fakeHTTPResult{
 		status:  403,
 		body:    "<!doctype html><html><body>sensitive challenge markup</body></html>",
 		headers: http.Header{"Content-Type": {"text/html; charset=utf-8"}},
 	})
 	client.warmedUp = true
+	client.session.RefreshToken = "synthetic-refresh"
 
-	_, err := client.doGetNotifications(1, 5)
+	_, err := client.GetNotifications(1, 5)
 	if err == nil {
-		t.Fatal("doGetNotifications() error = nil, want error")
+		t.Fatal("GetNotifications() error = nil, want error")
 	}
-	var upstreamErr *UpstreamHTTPError
-	if !errors.As(err, &upstreamErr) {
-		t.Fatalf("error type = %T, want *UpstreamHTTPError", err)
+	if got := UpstreamStatus(err); got != 403 {
+		t.Fatalf("UpstreamStatus = %d, want 403", got)
 	}
-	if upstreamErr.StatusCode != 403 || !upstreamErr.BodyIsHTML {
-		t.Fatalf("upstream error = %#v", upstreamErr)
+	if len(transport.requests) != 1 {
+		t.Fatalf("requests = %d, want 1 (no refresh or retry on 403)", len(transport.requests))
 	}
 	for _, leaked := range []string{"doctype", "sensitive", "<html"} {
 		if strings.Contains(strings.ToLower(err.Error()), leaked) {
