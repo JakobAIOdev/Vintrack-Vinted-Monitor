@@ -173,6 +173,7 @@ func TestKeepAliveOutcomeForRefreshError(t *testing.T) {
 		{name: "session changed", err: fmt.Errorf("wrapped: %w", errSessionChanged), want: session.KeepAliveDeferred},
 		{name: "upstream 500", err: &vinted.UpstreamHTTPError{Operation: "session refresh", StatusCode: 500}, want: session.KeepAliveFailed},
 		{name: "network", err: errors.New("refresh request failed: connection reset"), want: session.KeepAliveFailed},
+		{name: "warmup redirect loop", err: fmt.Errorf("warmup before refresh: %w", &vinted.WarmupRedirectError{Path: "/", Redirects: 2, Reason: "loop"}), want: session.KeepAliveFailed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
