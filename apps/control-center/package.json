@@ -1,6 +1,6 @@
 {
     "name": "control-center",
-    "version": "2.10.3",
+    "version": "2.11.0",
     "private": true,
     "scripts": {
         "dev": "next dev",
