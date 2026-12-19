@@ -417,5 +417,6 @@ assert.ok(
 await import("./session-refresh.test.mjs");
 await import("./checkout.test.mjs");
 await import("./inline.test.mjs");
+await import("./relist.test.mjs");
 
 console.log(`Extension validation passed for v${chromeManifest.version}`);

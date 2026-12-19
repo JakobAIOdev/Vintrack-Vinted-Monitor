@@ -90,6 +90,12 @@ func (s *Server) Start() error {
 	mux.HandleFunc("GET /api/items/liked", s.handleLikedItems)
 	mux.HandleFunc("GET /api/items/favorites", s.handleFavorites)
 	mux.HandleFunc("GET /api/items/wardrobe", s.handleWardrobe)
+	mux.HandleFunc("GET /api/items/relist", s.handleRelistList)
+	mux.HandleFunc("POST /api/items/relist", s.handleRelistStart)
+	mux.HandleFunc("POST /api/items/relist/{id}/retry", s.handleRelistRetry)
+	mux.HandleFunc("DELETE /api/items/relist/{id}", s.handleRelistDiscard)
+	mux.HandleFunc("POST /api/items/relist/{id}/browser/claim", s.handleRelistBrowserClaim)
+	mux.HandleFunc("POST /api/items/relist/{id}/browser/report", s.handleRelistBrowserReport)
 	mux.HandleFunc("GET /api/catalog/brands", s.handleBrandSearch)
 	mux.HandleFunc("POST /api/catalog/brands/resolve", s.handleBrandResolve)
 	mux.HandleFunc("GET /api/catalog/platforms", s.handlePlatformSearch)
@@ -147,6 +153,8 @@ func featureForPath(path string) string {
 		return "liked_items"
 	case path == "/api/items/wardrobe":
 		return "your_listings"
+	case path == "/api/items/relist" || strings.HasPrefix(path, "/api/items/relist/"):
+		return "relist_listings"
 	case strings.HasPrefix(path, "/api/messages/"):
 		return "chats"
 	case strings.HasPrefix(path, "/api/offers/"):

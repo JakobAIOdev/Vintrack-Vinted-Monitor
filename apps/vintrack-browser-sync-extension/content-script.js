@@ -251,6 +251,29 @@
     });
   }
 
+  function requestPageRelist(payload) {
+    return new Promise((resolve) => {
+      const requestId = crypto.randomUUID();
+      // Fourteen photos and the create request can take a while; a late
+      // answer is reported as uncertain so the service looks for the listing.
+      const timeout = window.setTimeout(() => finish({
+        ok: false,
+        code: payload?.step === "create" ? "uncertain" : "network",
+      }), 120000);
+      function finish(result) {
+        window.clearTimeout(timeout);
+        window.removeEventListener("message", handleResponse);
+        resolve(result);
+      }
+      function handleResponse(event) {
+        if (event.source === window && event.data?.type === "VINTRACK_PAGE_RELIST_RESPONSE" &&
+            event.data.payload?.requestId === requestId) finish(event.data.payload);
+      }
+      window.addEventListener("message", handleResponse);
+      post("VINTRACK_PAGE_RELIST_REQUEST", { ...payload, requestId });
+    });
+  }
+
   function requestCheckoutNavigation(payload) {
     return new Promise(resolve => {
       const requestId = crypto.randomUUID();
@@ -900,6 +923,26 @@
       return;
     }
 
+    if (event.data.type === "VINTRACK_EXTENSION_RELIST") {
+      const requestId = event.data.payload?.requestId;
+      sendRuntimeMessage(
+        { type: "VINTRACK_EXTENSION_RELIST", payload: event.data.payload },
+        (response, runtimeError) => {
+          post(
+            "VINTRACK_EXTENSION_RELIST_RESULT",
+            runtimeError
+              ? {
+                  ok: false,
+                  code: event.data.payload?.step === "create" ? "uncertain" : "network",
+                  requestId,
+                }
+              : { ...(response || { ok: false, code: "network" }), requestId },
+          );
+        },
+      );
+      return;
+    }
+
     if (event.data.type === "VINTRACK_EXTENSION_BUY") {
       sendRuntimeMessage(
         {
@@ -959,6 +1002,22 @@
             requestId: message.payload?.requestId,
           }),
         );
+      return true;
+    }
+
+    if (message?.type === "VINTRACK_RUN_RELIST_STEP") {
+      if (!isVintedHost(window.location.hostname)) {
+        sendResponseSafely(sendResponse, { ok: false, code: "network" });
+        return false;
+      }
+      ensurePageBridge();
+      waitForPageBridgeReady()
+        .then(() => requestPageRelist(message.payload))
+        .then((response) => sendResponseSafely(sendResponse, response))
+        .catch(() => sendResponseSafely(sendResponse, {
+          ok: false,
+          code: message.payload?.step === "create" ? "uncertain" : "network",
+        }));
       return true;
     }
 

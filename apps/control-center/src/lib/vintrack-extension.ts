@@ -213,3 +213,101 @@ export function revokeCheckoutContextSync(timeoutMs = 5000): Promise<boolean> {
         );
     });
 }
+
+// Relist steps run in a Vinted tab through the extension. Version 1 runs one
+// delete or upload per call and reports a fixed outcome code.
+export function detectRelistExtension(): Promise<boolean> {
+    if (typeof window === "undefined") return Promise.resolve(false);
+    return new Promise((resolve) => {
+        const timers: number[] = [];
+        const requestId = `relist-probe-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+        function finish(result: boolean) {
+            for (const timer of timers) window.clearTimeout(timer);
+            window.removeEventListener("message", onMessage);
+            resolve(result);
+        }
+        function onMessage(event: MessageEvent) {
+            if (
+                event.source !== window ||
+                event.origin !== window.location.origin ||
+                event.data?.type !== "VINTRACK_EXTENSION_READY"
+            )
+                return;
+            const payload = event.data.payload;
+            if (
+                payload?.requestId !== undefined &&
+                payload.requestId !== requestId
+            )
+                return;
+            finish(
+                payload?.configured === true &&
+                    Number.isSafeInteger(payload?.relistVersion) &&
+                    payload.relistVersion >= 1,
+            );
+        }
+        function ping() {
+            window.postMessage(
+                { type: "VINTRACK_EXTENSION_PING", requestId },
+                window.location.origin,
+            );
+        }
+        window.addEventListener("message", onMessage);
+        timers.push(window.setTimeout(() => finish(false), 3000));
+        for (const delay of [250, 1000])
+            timers.push(window.setTimeout(ping, delay));
+        ping();
+    });
+}
+
+export type RelistStepPayload = {
+    step: "delete" | "create";
+    domain: string;
+    accountId: number;
+    sourceItemId: number;
+    item?: Record<string, unknown>;
+    photos?: { content_type: string; data: string }[];
+};
+
+export type RelistStepResult = {
+    ok: boolean;
+    code?: string;
+    newItemId?: number;
+};
+
+// Null means no answer: the step may or may not have reached Vinted.
+export function runRelistStepViaExtension(
+    payload: RelistStepPayload,
+    timeoutMs = 150_000,
+): Promise<RelistStepResult | null> {
+    if (typeof window === "undefined") return Promise.resolve(null);
+    const requestId =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+            ? crypto.randomUUID()
+            : `vintrack-relist-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    return new Promise((resolve) => {
+        const timeout = window.setTimeout(() => {
+            window.removeEventListener("message", handleResponse);
+            resolve(null);
+        }, timeoutMs);
+        function handleResponse(event: MessageEvent) {
+            if (
+                event.source !== window ||
+                event.origin !== window.location.origin ||
+                event.data?.type !== "VINTRACK_EXTENSION_RELIST_RESULT" ||
+                event.data.payload?.requestId !== requestId
+            )
+                return;
+            window.clearTimeout(timeout);
+            window.removeEventListener("message", handleResponse);
+            resolve(event.data.payload as RelistStepResult);
+        }
+        window.addEventListener("message", handleResponse);
+        window.postMessage(
+            {
+                type: "VINTRACK_EXTENSION_RELIST",
+                payload: { ...payload, requestId },
+            },
+            window.location.origin,
+        );
+    });
+}
