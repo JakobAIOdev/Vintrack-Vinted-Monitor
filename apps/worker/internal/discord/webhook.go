@@ -19,7 +19,17 @@ import (
 	"vintrack-worker/internal/publicurl"
 )
 
-var httpClient = httpclient.New(5 * time.Second)
+var httpClient = newWebhookClient()
+
+// A Discord webhook answers directly. A redirect would send the payload to a
+// host that was never validated as a webhook destination, so none is followed.
+func newWebhookClient() *http.Client {
+	client := httpclient.New(5 * time.Second)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	return client
+}
 
 func SendWebhook(webhookURL string, item model.Item, monitorName string, proxySource string, style model.NotificationMessageStyle) error {
 	payload := buildItemWebhookPayload(item, monitorName, proxySource, style)

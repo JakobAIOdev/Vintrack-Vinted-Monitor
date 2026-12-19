@@ -1,3 +1,4 @@
+import { rejectForeignOrigin } from "@/lib/request-origin.server";
 import {
     forwardRelist,
     isRelistId,
@@ -10,6 +11,8 @@ export async function POST(
     req: NextRequest,
     { params }: { params: Promise<{ id: string }> },
 ) {
+    const foreignOrigin = await rejectForeignOrigin();
+    if (foreignOrigin) return foreignOrigin;
     const { id } = await params;
     // The id becomes a path segment of an internal request.
     if (!isRelistId(id)) {

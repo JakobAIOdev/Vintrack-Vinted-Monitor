@@ -1,3 +1,4 @@
+import { rejectForeignOrigin } from "@/lib/request-origin.server";
 import { forwardRelist } from "@/lib/relist.server";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -6,6 +7,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+    const foreignOrigin = await rejectForeignOrigin();
+    if (foreignOrigin) return foreignOrigin;
     const body = (await req.json().catch(() => null)) as {
         item_id?: unknown;
         executor?: unknown;

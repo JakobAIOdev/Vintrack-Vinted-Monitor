@@ -1,9 +1,12 @@
+import { rejectForeignOrigin } from "@/lib/request-origin.server";
 import { guardApiFeature } from "@/lib/features.server";
 import { auth } from "@/auth";
 import { guardCheckoutConsent } from "@/lib/checkout-consent.server";
 import { NextResponse } from "next/server";
 
 export async function POST() {
+    const foreignOrigin = await rejectForeignOrigin();
+    if (foreignOrigin) return foreignOrigin;
     const session = await auth();
     if (!session?.user?.id) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

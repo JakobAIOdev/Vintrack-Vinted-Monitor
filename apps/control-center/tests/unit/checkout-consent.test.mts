@@ -185,6 +185,9 @@ test("legacy buy, warmup and saved-link endpoints enforce persisted consent befo
                     },
                 },
                 "@/lib/audit": { logAuditEvent: async () => {} },
+                "@/lib/request-origin.server": {
+                    rejectForeignOrigin: async () => null,
+                },
                 "next/server": { NextResponse: { json: Response.json } },
             };
             function load(sourcePath: string) {

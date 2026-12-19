@@ -147,7 +147,7 @@ func featureForPath(path string) string {
 	switch {
 	case path == "/api/account/unlink":
 		return ""
-	case strings.HasPrefix(path, "/api/account/"):
+	case strings.HasPrefix(path, "/api/account/"), path == "/api/notifications":
 		return "vinted_account"
 	case path == "/api/items/like" || path == "/api/items/unlike" || path == "/api/items/liked" || path == "/api/items/favorites":
 		return "liked_items"
@@ -2154,7 +2154,8 @@ func (s *Server) handleBrandSearch(w http.ResponseWriter, r *http.Request) {
 
 	brands, err := client.SearchBrands(catalogIDs, query)
 	if err != nil {
-		writeError(w, "failed to search brands: "+err.Error(), 502)
+		log.Printf("[server] search brands failed: %v", err)
+		writeError(w, "failed to search brands", 502)
 		return
 	}
 	writeJSON(w, 200, map[string]interface{}{"brands": brands})
@@ -2248,7 +2249,8 @@ func (s *Server) handlePlatformSearch(w http.ResponseWriter, r *http.Request) {
 
 	platforms, err := client.SearchPlatforms(catalogIDs, query)
 	if err != nil {
-		writeError(w, "failed to search platforms: "+err.Error(), 502)
+		log.Printf("[server] search platforms failed: %v", err)
+		writeError(w, "failed to search platforms", 502)
 		return
 	}
 	writeJSON(w, 200, map[string]interface{}{"platforms": platforms})

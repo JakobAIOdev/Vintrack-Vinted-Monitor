@@ -1,3 +1,4 @@
+import { rejectForeignOrigin } from "@/lib/request-origin.server";
 import { guardApiFeature } from "@/lib/features.server";
 import { auth } from "@/auth";
 import { NextRequest, NextResponse } from "next/server";
@@ -52,9 +53,13 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+    const foreignOrigin = await rejectForeignOrigin();
+    if (foreignOrigin) return foreignOrigin;
     return proxyRequest(req, "link");
 }
 
 export async function DELETE(req: NextRequest) {
+    const foreignOrigin = await rejectForeignOrigin();
+    if (foreignOrigin) return foreignOrigin;
     return proxyRequest(req, "unlink");
 }
