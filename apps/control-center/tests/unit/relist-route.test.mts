@@ -52,6 +52,9 @@ function relistModules(forwarded: Array<[string, unknown]>) {
                 return Response.json({ ok: true });
             },
         },
+        "@/lib/request-origin.server": {
+            rejectForeignOrigin: async () => null,
+        },
         "next/server": { NextResponse },
     };
 }
