@@ -1,3 +1,4 @@
+import { rejectForeignOrigin } from "@/lib/request-origin.server";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getTelegramConnection } from "@/lib/telegram-connection";
@@ -6,6 +7,8 @@ import { sendTelegramMessage } from "@/lib/telegram";
 export const dynamic = "force-dynamic";
 
 export async function POST() {
+    const foreignOrigin = await rejectForeignOrigin();
+    if (foreignOrigin) return foreignOrigin;
     const session = await auth();
     if (!session?.user?.id) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

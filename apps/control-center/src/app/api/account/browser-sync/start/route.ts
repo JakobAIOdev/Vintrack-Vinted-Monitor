@@ -1,3 +1,4 @@
+import { rejectForeignOrigin } from "@/lib/request-origin.server";
 import { guardApiFeature } from "@/lib/features.server";
 import { auth } from "@/auth";
 import { NextResponse } from "next/server";
@@ -5,6 +6,8 @@ import { NextResponse } from "next/server";
 const API_URL = process.env.VINTED_SERVICE_URL || "http://localhost:4000";
 
 export async function POST() {
+    const foreignOrigin = await rejectForeignOrigin();
+    if (foreignOrigin) return foreignOrigin;
     const session = await auth();
     if (!session?.user?.id) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

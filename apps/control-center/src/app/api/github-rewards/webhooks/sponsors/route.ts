@@ -1,3 +1,4 @@
+import { readBoundedText } from "@/lib/request-body.server";
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
@@ -40,7 +41,13 @@ type SponsorshipPayload = {
 };
 
 export async function POST(request: Request) {
-    const rawBody = await request.text();
+    const rawBody = await readBoundedText(request, 1024 * 1024);
+    if (rawBody === null) {
+        return NextResponse.json(
+            { error: "Request too large" },
+            { status: 413 },
+        );
+    }
     if (
         !verifyGithubWebhookSignature(
             rawBody,

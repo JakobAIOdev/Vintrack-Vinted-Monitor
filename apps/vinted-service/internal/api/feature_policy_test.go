@@ -17,6 +17,7 @@ func TestFeatureForPath(t *testing.T) {
 		"/api/items/checkout/prepare": "checkout_links",
 		"/api/items/checkout-links":   "checkout_links",
 		"/api/catalog/brands":         "",
+		"/api/notifications":          "vinted_account",
 	}
 	for path, expected := range tests {
 		if actual := featureForPath(path); actual != expected {

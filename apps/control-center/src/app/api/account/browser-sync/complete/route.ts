@@ -1,3 +1,4 @@
+import { readBoundedText } from "@/lib/request-body.server";
 import { NextRequest, NextResponse } from "next/server";
 
 const API_URL = process.env.VINTED_SERVICE_URL || "http://localhost:4000";
@@ -15,7 +16,13 @@ export async function OPTIONS() {
 }
 
 export async function POST(req: NextRequest) {
-    const body = await req.text();
+    const body = await readBoundedText(req, 64 * 1024);
+    if (body === null) {
+        return NextResponse.json(
+            { error: "Request too large" },
+            { status: 413, headers: corsHeaders },
+        );
+    }
 
     try {
         const res = await fetch(
