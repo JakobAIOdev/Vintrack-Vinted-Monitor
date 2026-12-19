@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -822,6 +823,48 @@ const (
 
 const keepAliveAttempts = 3
 
+// KeepAliveStaleAfter is how long a degraded session may go without a
+// successful validation before keep-alive stops checking it. Past that point
+// every round has failed for a day; repeating the attempt only sends more
+// requests to Vinted from this server. The member renews the session instead.
+const KeepAliveStaleAfter = 24 * time.Hour
+
+// keepAliveStaleReason marks a session that keep-alive stopped checking
+// because it stayed degraded for longer than KeepAliveStaleAfter.
+const keepAliveStaleReason = "keep_alive_stale"
+
+// keepAliveLastValid is when the session was last known to work: its
+// LastValidAt, or, when that is missing or unreadable, the latest of its
+// refresh, browser sync and link times.
+func keepAliveLastValid(sess *VintedSession) (time.Time, bool) {
+	if parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(sess.LastValidAt)); err == nil {
+		return parsed, true
+	}
+	var latest time.Time
+	found := false
+	for _, raw := range []string{sess.LastRefreshAt, sess.LastBrowserSync, sess.LinkedAt} {
+		parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(raw))
+		if err != nil {
+			continue
+		}
+		if !found || parsed.After(latest) {
+			latest, found = parsed, true
+		}
+	}
+	return latest, found
+}
+
+// keepAliveStale reports a degraded session that has not been valid for
+// longer than KeepAliveStaleAfter. A session without any readable time is
+// not treated as stale.
+func keepAliveStale(sess *VintedSession, now time.Time) bool {
+	if sess.Status != "degraded" {
+		return false
+	}
+	lastValid, ok := keepAliveLastValid(sess)
+	return ok && now.Sub(lastValid) > KeepAliveStaleAfter
+}
+
 func (m *Manager) StartKeepAlive(validateFn func(sess *VintedSession) KeepAliveOutcome) {
 	ticker := time.NewTicker(15 * time.Minute)
 	defer ticker.Stop()
@@ -839,7 +882,7 @@ func (m *Manager) RunKeepAlive(validateFn func(sess *VintedSession) KeepAliveOut
 		return
 	}
 
-	checked := 0
+	checked, retired := 0, 0
 	for _, listed := range sessions {
 		// The list is a snapshot and earlier sessions can take a long time. By
 		// the time this one is reached the member may have synced a new token
@@ -849,6 +892,15 @@ func (m *Manager) RunKeepAlive(validateFn func(sess *VintedSession) KeepAliveOut
 			continue
 		}
 		if current.Status != "active" && current.Status != "degraded" {
+			continue
+		}
+		if keepAliveStale(current, time.Now()) {
+			// Whatever this round would answer, including a rate limit, the
+			// session has not worked for a day. It is moved to the status the
+			// member must act on, without another request to Vinted, and is
+			// excluded from later rounds.
+			m.retireStaleKeepAliveSession(current)
+			retired++
 			continue
 		}
 		checked++
@@ -909,5 +961,23 @@ func (m *Manager) RunKeepAlive(validateFn func(sess *VintedSession) KeepAliveOut
 		}
 	}
 
-	log.Printf("[keep-alive] checked %d sessions", checked)
+	log.Printf("[keep-alive] checked %d sessions, stopped checking %d stale sessions", checked, retired)
+}
+
+func (m *Manager) retireStaleKeepAliveSession(current *VintedSession) {
+	updated := *current
+	updated.LastCheck = time.Now().UTC().Format(time.RFC3339)
+	updated.InvalidReason = keepAliveStaleReason
+	if current.BrowserLinked {
+		updated.Status = "needs_browser_sync"
+	} else {
+		updated.Status = "needs_browser_reauth"
+	}
+	log.Printf("[keep-alive] session for user %s not valid for over %s; stopped checking, status %s", current.UserID, KeepAliveStaleAfter, updated.Status)
+	stored, err := m.StoreIfCurrent(*current, updated)
+	if err != nil {
+		log.Printf("[keep-alive] failed to update session for %s: %v", current.UserID, err)
+	} else if !stored {
+		log.Printf("[keep-alive] session for user %s changed during the stale check; result discarded", current.UserID)
+	}
 }
