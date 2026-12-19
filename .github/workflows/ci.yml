@@ -188,8 +188,12 @@ jobs:
         include:
           - suite: public
             script: test:e2e
-          - suite: dashboard
+          - suite: dashboard-chromium
             script: test:e2e:dashboard
+            dashboard_projects: chromium
+          - suite: dashboard-mobile
+            script: test:e2e:dashboard
+            dashboard_projects: mobile-chrome
           - suite: own-proxy
             script: test:e2e:own-proxy
 
@@ -258,6 +262,8 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run ${{ matrix.suite }} e2e tests
+        env:
+          DASHBOARD_E2E_PROJECTS: ${{ matrix.dashboard_projects }}
         run: npm run ${{ matrix.script }}
 
       - name: Upload Playwright diagnostics
