@@ -23,6 +23,7 @@ import {
     TrendingDown,
     Megaphone,
     ThumbsUp,
+    Wallet,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LogoMark } from "@/components/logo-mark";
@@ -95,6 +96,7 @@ const primaryNavItems: NavItem[] = [
         feature: "price_watch",
     },
     { href: "/feed", label: "Live Feed", icon: Radio, feature: "live_feed" },
+    { href: "/finance", label: "Finance", icon: Wallet, feature: "finance" },
 ];
 
 const accountNavItems: NavItem[] = [

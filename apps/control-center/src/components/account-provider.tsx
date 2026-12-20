@@ -15,6 +15,7 @@ type AccountContextType = {
     sessionActive: boolean;
     invalidateSession: () => void;
     checkoutEnabled: boolean;
+    financeEnabled: boolean;
     loading: boolean;
     domain: string | null;
     likedIds: Set<number>;
@@ -28,6 +29,7 @@ const AccountContext = createContext<AccountContextType>({
     sessionActive: false,
     invalidateSession: () => {},
     checkoutEnabled: false,
+    financeEnabled: false,
     loading: true,
     domain: null,
     likedIds: new Set(),
@@ -39,9 +41,11 @@ const AccountContext = createContext<AccountContextType>({
 export function AccountProvider({
     children,
     checkoutEnabled = false,
+    financeEnabled = false,
 }: {
     children: React.ReactNode;
     checkoutEnabled?: boolean;
+    financeEnabled?: boolean;
 }) {
     const onAccountPage = usePathname() === "/account";
     const [sessionActive, setSessionActive] = useState(false);
@@ -161,6 +165,7 @@ export function AccountProvider({
                 sessionActive,
                 invalidateSession,
                 checkoutEnabled,
+                financeEnabled,
                 loading,
                 domain,
                 likedIds,
