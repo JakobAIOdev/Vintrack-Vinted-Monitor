@@ -30,6 +30,24 @@ export type ChangelogRelease = {
 // going wrong, never internal refactors, CI or infrastructure work.
 export const CHANGELOG: readonly ChangelogRelease[] = [
     {
+        id: "2.13.0",
+        versions: "v2.13.0",
+        date: "2026-12-20",
+        title: "Push notifications on your phone",
+        items: [
+            {
+                kind: "new",
+                title: "App push notifications",
+                description:
+                    "Get new listings and price drops as notifications on your phone or computer, no Discord or Telegram needed. Turn it on under Dashboard settings, App push. On iPhone, add Vintrack to your Home Screen first.",
+                link: {
+                    href: "/guide/notifications#app-push",
+                    label: "Set up app push",
+                },
+            },
+        ],
+    },
+    {
         id: "2.12.0",
         versions: "v2.12.0",
         date: "2026-12-20",

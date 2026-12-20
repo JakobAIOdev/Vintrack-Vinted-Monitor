@@ -6283,7 +6283,7 @@ export function AdminClient({
                                         Channel health
                                     </p>
                                     <div className="mt-3 space-y-2">
-                                        {["discord", "telegram"].map(
+                                        {["discord", "telegram", "push"].map(
                                             (channel) => {
                                                 const health = operationsSummary
                                                     .byChannel[channel] ?? {

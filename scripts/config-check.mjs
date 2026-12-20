@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { createECDH } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -123,6 +124,34 @@ export function checkConfigText(text) {
     }
     if (telegramSecret && !/^[A-Za-z0-9_-]{1,256}$/.test(telegramSecret)) {
         errors.push("TELEGRAM_WEBHOOK_SECRET may only contain A-Z, a-z, 0-9, _ and - (1-256 characters)");
+    }
+
+    // Browsers subscribe with the public key and the worker signs with the
+    // private one; a mismatch makes every push service reject the message.
+    const vapidPublic = entries.get("VAPID_PUBLIC_KEY") ?? "";
+    const vapidPrivate = entries.get("VAPID_PRIVATE_KEY") ?? "";
+    if (Boolean(vapidPublic) !== Boolean(vapidPrivate)) {
+        errors.push("VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be set together; clear both and run make init to generate a pair");
+    } else if (vapidPublic) {
+        let derived = null;
+        try {
+            const privateBytes = Buffer.from(vapidPrivate, "base64url");
+            if (privateBytes.length !== 32) throw new Error("length");
+            const ecdh = createECDH("prime256v1");
+            ecdh.setPrivateKey(privateBytes);
+            derived = ecdh.getPublicKey("base64url");
+        } catch {
+            errors.push("VAPID_PRIVATE_KEY is not a base64url-encoded P-256 private key");
+        }
+        if (derived && derived !== vapidPublic.replace(/=+$/, "")) {
+            errors.push("VAPID_PUBLIC_KEY does not belong to VAPID_PRIVATE_KEY");
+        }
+    } else {
+        warnings.push("VAPID keys are not set; app push notifications are off. Run make init to generate them");
+    }
+    const vapidSubject = entries.get("VAPID_SUBJECT") ?? "";
+    if (vapidSubject && !/^(https:\/\/|mailto:)/.test(vapidSubject)) {
+        errors.push("VAPID_SUBJECT must start with https:// or mailto:");
     }
 
     const production = ["APP_ENV", "NODE_ENV", "ENVIRONMENT"].some(

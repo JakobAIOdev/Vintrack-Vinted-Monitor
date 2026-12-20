@@ -12,6 +12,9 @@ import {
     ProxyUsageCount,
 } from "@/components/monitors/own-proxy-usage";
 import { FirstAlertStarCard } from "@/components/monitors/first-alert-star-card";
+import { InstallAppCard } from "@/components/pwa/install-app-card";
+import { PushNotificationsPanel } from "@/components/pwa/push-notifications-panel";
+import { PUSH_DEVICES_EVENT } from "@/components/pwa/push-client";
 
 import {
     useState,
@@ -41,6 +44,7 @@ import {
     Globe,
     Zap,
     Send,
+    Smartphone,
     Search,
     SlidersHorizontal,
     Timer,
@@ -77,6 +81,7 @@ import {
     setMonitorWebhookStatus,
     setMonitorNotificationsEnabled,
     toggleTelegramStatus,
+    togglePushStatus,
     bulkUpdateMonitors,
     type BulkMonitorUpdateInput,
 } from "@/actions/dashboard-actions";
@@ -154,6 +159,7 @@ export type Monitor = {
     discord_webhook: string | null;
     webhook_active: boolean;
     telegram_active: boolean;
+    push_active: boolean;
     notifications_enabled: boolean;
     proxy_source: string;
     proxy_group_name: string | null;
@@ -200,7 +206,10 @@ type BulkDiscordMode = "unchanged" | "enable" | "disable" | "replace";
 type BulkTelegramMode = "unchanged" | "enable" | "disable";
 type BulkNotificationsMode = "unchanged" | "enable" | "disable";
 
-function getMonitorNotificationChannels(monitor: Monitor): string {
+function getMonitorNotificationChannels(
+    monitor: Monitor,
+    hasPushDevices: boolean,
+): string {
     const channels: string[] = [];
     if (monitor.discord_webhook && monitor.webhook_active) {
         channels.push("Discord");
@@ -208,11 +217,17 @@ function getMonitorNotificationChannels(monitor: Monitor): string {
     if (monitor.telegram_active) {
         channels.push("Telegram");
     }
+    if (hasPushDevices && monitor.push_active) {
+        channels.push("Push");
+    }
     return channels.join(" + ");
 }
 
-function hasActiveNotificationChannel(monitor: Monitor): boolean {
-    return getMonitorNotificationChannels(monitor).length > 0;
+function hasActiveNotificationChannel(
+    monitor: Monitor,
+    hasPushDevices: boolean,
+): boolean {
+    return getMonitorNotificationChannels(monitor, hasPushDevices).length > 0;
 }
 
 async function readApiError(res: Response, fallback: string) {
@@ -305,7 +320,9 @@ export function DashboardClient({
     freePoolUsage,
     ownProxyActiveLimit,
     firstAlertStarEnabled,
+    initialPushDeviceCount,
 }: {
+    initialPushDeviceCount: number;
     initialMonitors: Monitor[];
     userName: string;
     initialDedupeMonitorAlerts: boolean;
@@ -331,6 +348,18 @@ export function DashboardClient({
     const [isUpdatingWebhookStatus, setIsUpdatingWebhookStatus] =
         useState(false);
     const [isTelegramActive, setIsTelegramActive] = useState(false);
+    const [isPushActive, setIsPushActive] = useState(true);
+    const [pushDeviceCount, setPushDeviceCount] = useState(
+        initialPushDeviceCount,
+    );
+    const hasPushDevices = pushDeviceCount > 0;
+    useEffect(() => {
+        const onDevices = (event: Event) => {
+            setPushDeviceCount((event as CustomEvent<number>).detail);
+        };
+        window.addEventListener(PUSH_DEVICES_EVENT, onDevices);
+        return () => window.removeEventListener(PUSH_DEVICES_EVENT, onDevices);
+    }, []);
     const [activationBlock, setActivationBlock] =
         useState<MonitorActivationBlock | null>(null);
     const [isTestingWebhook, setIsTestingWebhook] = useState(false);
@@ -612,6 +641,7 @@ export function DashboardClient({
             monitor.discord_webhook ? monitor.webhook_active : true,
         );
         setIsTelegramActive(monitor.telegram_active);
+        setIsPushActive(monitor.push_active);
         setTelegramConnectCode(null);
         setIsWebhookOpen(true);
     };
@@ -1426,6 +1456,7 @@ export function DashboardClient({
                 </div>
             </div>
 
+            <InstallAppCard />
             {firstAlertStarEnabled && <FirstAlertStarCard />}
 
             {monitors.length > 0 && (
@@ -1835,6 +1866,7 @@ export function DashboardClient({
                                                 className={`flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-200 ${
                                                     hasActiveNotificationChannel(
                                                         m,
+                                                        hasPushDevices,
                                                     ) && m.notifications_enabled
                                                         ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
                                                         : "bg-muted text-muted-foreground"
@@ -1862,6 +1894,7 @@ export function DashboardClient({
                                             <div className="min-w-0">
                                                 {hasActiveNotificationChannel(
                                                     m,
+                                                    hasPushDevices,
                                                 ) ? (
                                                     <>
                                                         <p
@@ -1883,6 +1916,7 @@ export function DashboardClient({
                                                         <p className="text-muted-foreground truncate text-[11px]">
                                                             {getMonitorNotificationChannels(
                                                                 m,
+                                                                hasPushDevices,
                                                             )}
                                                         </p>
                                                     </>
@@ -1898,7 +1932,8 @@ export function DashboardClient({
                                                             Set up alerts
                                                         </span>
                                                         <span className="text-muted-foreground block text-[11px]">
-                                                            Discord or Telegram
+                                                            Discord, Telegram or
+                                                            push
                                                         </span>
                                                     </button>
                                                 )}
@@ -1907,6 +1942,7 @@ export function DashboardClient({
                                         <div className="flex shrink-0 items-center gap-1.5">
                                             {hasActiveNotificationChannel(
                                                 m,
+                                                hasPushDevices,
                                             ) && (
                                                 <Switch
                                                     className="monitor-notification-switch"
@@ -2489,6 +2525,7 @@ export function DashboardClient({
                                 [
                                     ["alerts", "Alerts", Bell],
                                     ["telegram", "Telegram", Send],
+                                    ["push", "App push", Smartphone],
                                     ["sellers", "Banned sellers", UserX],
                                 ] as const
                             ).map(([value, label, Icon]) => (
@@ -2504,6 +2541,9 @@ export function DashboardClient({
                         </Tabs.List>
                         <Tabs.Content value="telegram">
                             {telegramConnectionPanel}
+                        </Tabs.Content>
+                        <Tabs.Content value="push">
+                            <PushNotificationsPanel />
                         </Tabs.Content>
                         <Tabs.Content value="alerts" className="space-y-4">
                             <div className="border-border/80 bg-muted/30 flex items-center justify-between gap-4 rounded-lg border p-3">
@@ -2743,7 +2783,7 @@ export function DashboardClient({
             </Dialog>
 
             <Dialog open={isWebhookOpen} onOpenChange={setIsWebhookOpen}>
-                <DialogContent>
+                <DialogContent className="max-h-[90dvh] overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle>Notifications</DialogTitle>
                         <DialogDescription>
@@ -2785,6 +2825,7 @@ export function DashboardClient({
                                         <p className="text-muted-foreground mt-0.5 text-[12px]">
                                             {!hasActiveNotificationChannel(
                                                 selectedMonitor,
+                                                hasPushDevices,
                                             )
                                                 ? "Enable a delivery channel below to use alerts."
                                                 : selectedMonitor.notifications_enabled
@@ -2804,6 +2845,7 @@ export function DashboardClient({
                                         ) ||
                                         !hasActiveNotificationChannel(
                                             selectedMonitor,
+                                            hasPushDevices,
                                         )
                                     }
                                     onCheckedChange={(checked) =>
@@ -2946,6 +2988,65 @@ export function DashboardClient({
                                                 },
                                             );
                                         }
+                                    }}
+                                />
+                            </div>
+                        )}
+
+                        <PushNotificationsPanel hideWhenUnavailable />
+
+                        {hasPushDevices && (
+                            <div className="border-border/80 bg-muted/45 flex items-center justify-between space-x-2 rounded-lg border p-3">
+                                <div className="flex flex-col space-y-0.5">
+                                    <Label
+                                        htmlFor="push-active-mode"
+                                        className="cursor-pointer text-sm font-medium"
+                                    >
+                                        Enable app push
+                                    </Label>
+                                    <span className="text-muted-foreground text-[12px]">
+                                        Send new item and monitor status
+                                        notifications to your devices with push
+                                        turned on.
+                                    </span>
+                                </div>
+                                <Switch
+                                    id="push-active-mode"
+                                    checked={isPushActive}
+                                    onCheckedChange={(checked) => {
+                                        if (!selectedMonitor) return;
+                                        const monitorId = selectedMonitor.id;
+                                        setIsPushActive(checked);
+                                        setSelectedMonitor((monitor) =>
+                                            monitor
+                                                ? {
+                                                      ...monitor,
+                                                      push_active: checked,
+                                                  }
+                                                : monitor,
+                                        );
+                                        setMonitors((prev) =>
+                                            prev.map((m) =>
+                                                m.id === monitorId
+                                                    ? {
+                                                          ...m,
+                                                          push_active: checked,
+                                                      }
+                                                    : m,
+                                            ),
+                                        );
+                                        toast.promise(
+                                            togglePushStatus(
+                                                monitorId,
+                                                checked,
+                                            ),
+                                            {
+                                                success: checked
+                                                    ? "App push activated"
+                                                    : "App push deactivated",
+                                                error: "Failed to toggle app push",
+                                            },
+                                        );
                                     }}
                                 />
                             </div>

@@ -175,7 +175,12 @@ func (e *Engine) processAlertDelivery(ctx context.Context, delivery model.AlertD
 		return err
 	}
 	attemptCtx, cancelAttempt := context.WithTimeout(ctx, attemptTimeout)
-	result := sendAlertDeliveryAttempt(attemptCtx, delivery)
+	var result model.AlertDeliveryResult
+	if delivery.Channel == "push" {
+		result = e.sendPushDelivery(attemptCtx, delivery)
+	} else {
+		result = sendAlertDeliveryAttempt(attemptCtx, delivery)
+	}
 	cancelAttempt()
 	if result.Success {
 		completed, err := e.db.CompleteAlertDelivery(ctx, delivery)

@@ -383,6 +383,22 @@ export async function setMonitorNotificationsEnabled(
     };
 }
 
+export async function togglePushStatus(monitorId: number, enabled: boolean) {
+    const session = await auth();
+    if (!session?.user) throw new Error("Unauthorized");
+
+    await db.monitors.update({
+        where: { id: monitorId, userId: session.user.id },
+        data: { push_active: enabled },
+    });
+    if (!enabled) {
+        await cancelPendingMonitorNotifications(db, monitorId, "push");
+    }
+
+    revalidatePath("/dashboard");
+    return { success: true };
+}
+
 export async function toggleTelegramStatus(
     monitorId: number,
     currentStatus: boolean,
@@ -604,6 +620,7 @@ export async function bulkUpdateMonitors(input: BulkMonitorUpdateInput) {
                 discord_webhook: true,
                 webhook_active: true,
                 telegram_active: true,
+                push_active: true,
                 notifications_enabled: true,
             },
         });

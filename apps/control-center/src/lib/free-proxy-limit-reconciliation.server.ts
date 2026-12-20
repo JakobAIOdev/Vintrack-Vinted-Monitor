@@ -14,6 +14,7 @@ type FreeProxyLimitPausedMonitor = {
     discord_webhook: string | null;
     webhook_active: boolean;
     telegram_active: boolean;
+    push_active: boolean;
     notifications_enabled: boolean;
 };
 
@@ -63,6 +64,7 @@ export async function reconcileUserFreeProxyMonitorLimit(
                     discord_webhook: true,
                     webhook_active: true,
                     telegram_active: true,
+                    push_active: true,
                     notifications_enabled: true,
                 },
             });

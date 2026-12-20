@@ -242,6 +242,32 @@ After changing Telegram variables, recreate affected services:
 docker compose up -d --force-recreate control-center worker
 ```
 
+## App push is not set up or does not arrive
+
+**App push says "not set up on this Vintrack instance".** The VAPID keys are
+missing, which is the case for instances installed before app push existed.
+Generate them and restart both services:
+
+```bash
+make init
+docker compose up -d --force-recreate control-center worker
+```
+
+`make init` only adds missing values; existing secrets stay unchanged.
+
+**The test does not arrive.** Check:
+
+- the dashboard is opened over HTTPS;
+- on iPhone or iPad, push was turned on inside the app on the Home Screen, not
+  in a Safari tab;
+- notifications for Vintrack are allowed in the system settings;
+- `make config-check` reports no VAPID error;
+- worker logs show `[push] web push enabled` at startup and no
+  `push service rejected the message` errors. `BadJwtToken` or HTTP 403 means
+  the worker's `VAPID_PRIVATE_KEY` does not match the public key the device
+  subscribed with: restore the original pair, or turn push off and on again on
+  each device.
+
 ## Live feed is stale
 
 Confirm the control center and Redis are healthy:

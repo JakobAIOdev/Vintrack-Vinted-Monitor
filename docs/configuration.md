@@ -249,6 +249,27 @@ Users can choose `Rich` or `Compact` item alerts under **Dashboard settings** â†
 Message styles are account-wide but configured independently for Discord and
 Telegram; the default remains `Rich` for both channels.
 
+## App push
+
+App push sends alerts as notifications to devices where members turned it on,
+through the browser's own push service (Apple, Google, Mozilla or Microsoft).
+
+| Variable | Used by | Purpose |
+| --- | --- | --- |
+| `VAPID_PUBLIC_KEY` | control center, worker | Key browsers subscribe with |
+| `VAPID_PRIVATE_KEY` | worker | Signs every push; keep it secret |
+| `VAPID_SUBJECT` | worker | Optional contact for push services; `https://` or `mailto:`. Defaults to `AUTH_URL` when it is HTTPS |
+
+`make init` generates the key pair when both values are empty, and
+`make config-check` verifies that they belong together. Keep them stable:
+new keys invalidate every existing device subscription, and members have to
+turn push on again. Without keys, the App push settings show that push is not
+set up and no push alerts are queued.
+
+Push needs the dashboard on HTTPS. The worker only sends to the push services
+listed above, removes devices whose subscription expired, and treats one
+accepted device as a delivered alert.
+
 ## Proxy sources
 
 Vintrack can use:

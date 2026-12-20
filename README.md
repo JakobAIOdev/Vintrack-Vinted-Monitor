@@ -237,7 +237,7 @@ use `prisma db push --accept-data-loss` against production.
 | --- | --- |
 | Monitoring | Per-monitor intervals, regional catalog sessions, local matching, delayed request hedging, Redis deduplication |
 | Filters | Query, price, category, brand, color, size, condition, seller country, Vinted market |
-| Alerts | Rich Discord embeds, Telegram bot connections, per-monitor notification controls |
+| Alerts | Rich Discord embeds, Telegram bot connections, app push notifications, per-monitor notification controls |
 | Dashboard | Monitor management, live feed, operational overview, roles, proxy pool health, installable on iPhone and Android home screens |
 | Proxies | HTTP(S), SOCKS4/5, authenticated formats, user groups, shared pools, regional validation and cooldown |
 | Account actions | Optional session linking, likes, offers, messages, image galleries, browser-assisted checkout |
@@ -289,6 +289,13 @@ The dashboard is an installable web app. On iPhone or iPad, open it in Safari
 and choose **Share → Add to Home Screen**; on Android, choose **Install app** in
 the Chrome menu. It then opens full screen from its own icon. Installing
 requires the instance to be served over HTTPS.
+
+Members can turn on **app push** under **Dashboard settings → App push** to get
+new listings, price drops and monitor status as notifications on that device.
+Push is on for every monitor and Price Watch once a device is set up and can be
+muted per monitor. On iPhone and iPad, push works only in the app added to the
+Home Screen. `make init` generates the required VAPID keys; see
+[Configuration](docs/configuration.md#app-push).
 
 ### Linked-account actions
 

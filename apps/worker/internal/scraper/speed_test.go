@@ -497,8 +497,7 @@ func TestDetectedItemAlertPlanSkipsExternalEnrichmentWhenMuted(t *testing.T) {
 		t.Fatal("muted monitor scheduled an external alert")
 	}
 
-	hasDiscord, hasTelegram := effectiveExternalAlerts(monitor, false)
-	if hasDiscord || hasTelegram {
+	if effectiveExternalAlerts(monitor, false).any() {
 		t.Fatal("muted monitor retained an effective external channel")
 	}
 }

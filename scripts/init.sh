@@ -60,6 +60,31 @@ if [ -z "$(read_value TELEGRAM_WEBHOOK_SECRET)" ]; then
     GENERATED_KEYS="${GENERATED_KEYS}${GENERATED_KEYS:+, }TELEGRAM_WEBHOOK_SECRET"
 fi
 
+# Web push (VAPID) key pair. Browsers subscribe with the public key and the
+# worker signs every push with the private one, so both are generated together
+# and only when neither is set: replacing them silently would break every
+# existing subscription.
+if [ -z "$(read_value VAPID_PRIVATE_KEY)" ] && [ -z "$(read_value VAPID_PUBLIC_KEY)" ]; then
+    if ! command -v openssl >/dev/null 2>&1; then
+        echo "OpenSSL is required to generate the VAPID keys." >&2
+        exit 1
+    fi
+    vapid_der="$(mktemp)"
+    openssl ecparam -name prime256v1 -genkey -noout -outform DER > "$vapid_der"
+    # A SEC1 P-256 key is 121 bytes: the 32-byte scalar starts at offset 7 and
+    # the 65-byte uncompressed public point ends the structure.
+    if [ "$(wc -c < "$vapid_der" | tr -d ' ')" != "121" ]; then
+        rm -f "$vapid_der"
+        echo "Unexpected OpenSSL key format; set VAPID_PRIVATE_KEY and VAPID_PUBLIC_KEY manually." >&2
+        exit 1
+    fi
+    base64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+    set_value VAPID_PRIVATE_KEY "$(dd if="$vapid_der" bs=1 skip=7 count=32 2>/dev/null | base64url)"
+    set_value VAPID_PUBLIC_KEY "$(tail -c 65 "$vapid_der" | base64url)"
+    rm -f "$vapid_der"
+    GENERATED_KEYS="${GENERATED_KEYS}${GENERATED_KEYS:+, }VAPID_PRIVATE_KEY, VAPID_PUBLIC_KEY"
+fi
+
 chmod 600 "$ENV_FILE"
 
 if [ ! -e "$PROXY_FILE" ]; then

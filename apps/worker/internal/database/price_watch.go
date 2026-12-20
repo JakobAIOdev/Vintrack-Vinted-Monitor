@@ -69,6 +69,7 @@ type priceWatchSubscriber struct {
 	webhookActive        bool
 	telegramChatID       string
 	telegramActive       bool
+	pushActive           bool
 	telegramStyle        model.NotificationMessageStyle
 	discordStyle         model.NotificationMessageStyle
 }
@@ -335,6 +336,9 @@ func (s *Store) ApplyPriceWatchObservation(ctx context.Context, observation Pric
 		if subscriber.telegramActive {
 			request.TelegramTarget = subscriber.telegramChatID
 		}
+		if subscriber.pushActive {
+			request.PushTarget = subscriber.userID
+		}
 		created, err := enqueueAlertNotificationTx(ctx, tx, request)
 		if err != nil {
 			return 0, 0, err
@@ -354,6 +358,9 @@ func loadPriceWatchSubscribersTx(ctx context.Context, tx *sql.Tx, scheduleID int
 		SELECT watch.id, watch.user_id, watch.armed_at IS NOT NULL,
 			watch.notifications_enabled, COALESCE(watch.discord_webhook, ''),
 			watch.webhook_active, COALESCE(connection.chat_id, ''), watch.telegram_active,
+			watch.push_active AND EXISTS (
+				SELECT 1 FROM push_subscriptions device WHERE device."userId" = watch.user_id
+			),
 			COALESCE(member.telegram_message_style, 'rich'),
 			COALESCE(member.discord_message_style, 'rich')
 		FROM price_watches watch
@@ -372,7 +379,7 @@ func loadPriceWatchSubscribersTx(ctx context.Context, tx *sql.Tx, scheduleID int
 		if err := rows.Scan(&subscriber.id, &subscriber.userID, &subscriber.armed,
 			&subscriber.notificationsEnabled, &subscriber.discordWebhook,
 			&subscriber.webhookActive, &subscriber.telegramChatID,
-			&subscriber.telegramActive, &subscriber.telegramStyle,
+			&subscriber.telegramActive, &subscriber.pushActive, &subscriber.telegramStyle,
 			&subscriber.discordStyle); err != nil {
 			return nil, err
 		}
@@ -513,6 +520,9 @@ func enqueuePriceWatchStoppedTx(ctx context.Context, tx *sql.Tx, scheduleID int6
 		}
 		if subscriber.telegramActive {
 			request.TelegramTarget = subscriber.telegramChatID
+		}
+		if subscriber.pushActive {
+			request.PushTarget = subscriber.userID
 		}
 		if _, err := enqueueAlertNotificationTx(ctx, tx, request); err != nil {
 			return err

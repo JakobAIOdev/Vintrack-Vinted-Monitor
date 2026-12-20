@@ -64,6 +64,7 @@ model User {
   seller_bans                  seller_bans[]
   telegram_connections         telegram_connections[]
   telegram_connect_codes       telegram_connect_codes[]
+  push_subscriptions           push_subscriptions[]
   vinted_session               vinted_sessions?
   vinted_browser_link          vinted_browser_links?
   checkout_agent_device        checkout_agent_devices?
@@ -292,6 +293,7 @@ model monitors {
   discord_webhook          String?
   webhook_active           Boolean   @default(true)
   telegram_active          Boolean   @default(false)
+  push_active              Boolean   @default(true)
   notifications_enabled    Boolean   @default(true)
 
   proxy_group_id      Int?
@@ -740,6 +742,7 @@ model price_watches {
   discord_webhook       String?               @db.Text
   webhook_active        Boolean               @default(false)
   telegram_active       Boolean               @default(false)
+  push_active           Boolean               @default(true)
   initial_price_minor   BigInt?
   armed_at              DateTime?             @db.Timestamp(6)
   stopped_reason        String?               @db.VarChar(50)
@@ -857,6 +860,24 @@ model telegram_connections {
   username   String?  @db.VarChar(255)
   created_at DateTime @default(now()) @db.Timestamp(6)
   updated_at DateTime @updatedAt @db.Timestamp(6)
+}
+
+// One browser push subscription per installed device. Endpoints are issued by
+// the browser's push service; the worker only sends to allowlisted hosts.
+model push_subscriptions {
+  id     Int    @id @default(autoincrement())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  endpoint     String    @unique @db.Text
+  p256dh       String    @db.VarChar(128)
+  auth         String    @db.VarChar(64)
+  device_label String?   @db.VarChar(100)
+  last_sent_at DateTime? @db.Timestamp(6)
+  created_at   DateTime  @default(now()) @db.Timestamp(6)
+  updated_at   DateTime  @updatedAt @db.Timestamp(6)
+
+  @@index([userId])
 }
 
 model telegram_connect_codes {

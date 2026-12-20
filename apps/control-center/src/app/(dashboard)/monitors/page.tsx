@@ -149,6 +149,7 @@ export default async function MonitorsPage() {
             discord_webhook: m.discord_webhook ?? null,
             webhook_active: m.webhook_active ?? true,
             telegram_active: m.telegram_active ?? false,
+            push_active: m.push_active,
             notifications_enabled: m.notifications_enabled ?? true,
             proxy_source: m.proxy_source ?? "server",
             proxy_group_name: m.proxy_group?.name ?? null,
@@ -258,6 +259,10 @@ export default async function MonitorsPage() {
             !announcementRecord?.shown_at,
     );
 
+    const pushDeviceCount = await db.push_subscriptions.count({
+        where: { userId: session.user.id },
+    });
+
     return (
         <div className="space-y-5">
             {ownPaused.length > 0 && (
@@ -280,6 +285,7 @@ export default async function MonitorsPage() {
                 pausedMonitors={pausedMonitors}
             />
             <DashboardClient
+                initialPushDeviceCount={pushDeviceCount}
                 firstAlertStarEnabled={
                     !githubRewards.prompt && !showRewardAnnouncement
                 }
