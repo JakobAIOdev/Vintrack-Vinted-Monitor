@@ -94,6 +94,14 @@ async function main() {
         },
     });
 
+    // Finance specs start from an empty ledger.
+    await db.finance_sales.deleteMany({ where: { user_id: userId } });
+    await db.finance_expenses.deleteMany({ where: { user_id: userId } });
+    await db.finance_items.deleteMany({ where: { user_id: userId } });
+    await db.finance_purchases.deleteMany({ where: { user_id: userId } });
+    await db.finance_sync_dismissals.deleteMany({ where: { user_id: userId } });
+    await db.finance_settings.deleteMany({ where: { user_id: userId } });
+
     if (onboardingMode) {
         await db.monitors.deleteMany({ where: { userId } });
         return;

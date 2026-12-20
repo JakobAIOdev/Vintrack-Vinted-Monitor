@@ -3,6 +3,7 @@ export const GUIDE_SLUGS = [
     "monitors",
     "notifications",
     "account",
+    "finance",
     "troubleshooting",
 ] as const;
 export type GuideSlug = (typeof GUIDE_SLUGS)[number];
@@ -520,6 +521,101 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
                 ],
                 result: "You know which account performs the action and can review its result in Vintrack or Vinted.",
                 action: { label: "Open live feed", href: "/feed" },
+            },
+        ],
+    },
+    {
+        slug: "finance",
+        label: "Finance",
+        title: "Track purchases, sales and profit",
+        description:
+            "Record what you buy and sell, see what each flip earned, and keep an eye on stock that does not move.",
+        articles: [
+            {
+                id: "add-purchases",
+                title: "Add what you bought",
+                summary:
+                    "Every item in Finance starts with a purchase. Its cost is what you paid, including buyer protection and shipping.",
+                steps: [
+                    {
+                        title: "Use the shortcut on a listing",
+                        detail: "Feed cards, Liked Items and Checkout Links have an Add to Finance button. It fills in the title, photo, price and buyer protection for you.",
+                    },
+                    {
+                        title: "Or paste a link",
+                        detail: "Choose Add purchase (or press N anywhere in Finance) and paste the Vinted link. Details are filled in when one of your monitors already found that listing; otherwise type them in.",
+                    },
+                    {
+                        title: "Record bundles as one purchase",
+                        detail: "Choose Bought several items together and add each item. The total is split evenly, or by the price you expect for each item.",
+                    },
+                ],
+                result: "The items appear under Inventory with their own cost and an SKU such as VT-0042.",
+                action: { label: "Open Inventory", href: "/finance/inventory" },
+            },
+            {
+                id: "record-sales",
+                title: "Record a sale",
+                summary:
+                    "Marking an item as sold shows the profit, margin and return on cost before you save.",
+                steps: [
+                    {
+                        title: "Open the item",
+                        detail: "In Inventory, choose Mark as sold from the item's menu. Select several items and choose Sell together for a bundle sale.",
+                    },
+                    {
+                        title: "Enter the amounts",
+                        detail: "Add the sale price, the platform fee and your own shipping and packaging costs. The fee is filled in from your fee settings and can be changed.",
+                    },
+                    {
+                        title: "Track the payout",
+                        detail: "Choose Awaiting payout until the money arrives, then mark the sale as paid out under Sales. A return or cancellation puts the item back into your inventory.",
+                    },
+                ],
+                result: "Overview and Reports include the sale in revenue and profit.",
+                note: "Fee settings are starting values. Fees depend on your country and seller account, so compare them with a real payout once.",
+            },
+            {
+                id: "vinted-listings",
+                title: "Let Vintrack spot sales on Vinted",
+                summary:
+                    "With a linked Vinted account, Finance compares your own listings with your inventory.",
+                steps: [
+                    {
+                        title: "Link items to listings",
+                        detail: "Finance suggests a link when a listing has the same title as an item in stock. You can also enter the listing ID when editing an item.",
+                    },
+                    {
+                        title: "Confirm suggested sales",
+                        detail: "When a linked listing sells, Overview shows it with the listed price. Check the amounts and record the sale. Nothing is booked without your click.",
+                    },
+                ],
+                result: "Sold listings turn into sales with two clicks, and listed items show their views and favourites.",
+                note: "Vintrack only reads your listings, at most every 15 minutes while you use Finance. You can turn this off in Finance settings.",
+                related: [{ topic: "account", article: "link-account", label: "Link your Vinted account" }],
+            },
+            {
+                id: "reports-export",
+                title: "Reports, export and import",
+                summary:
+                    "Reports shows each month of a year, profit by platform, expenses by category and the DAC7 counter.",
+                steps: [
+                    {
+                        title: "Export for your records",
+                        detail: "Download sales, items, purchases or expenses as CSV files for Excel, Google Sheets or your accountant.",
+                    },
+                    {
+                        title: "Import an existing spreadsheet",
+                        detail: "Save your sheet as CSV, choose it under Reports, and check which column holds each value. Common German and English column names are recognised.",
+                    },
+                    {
+                        title: "Watch the DAC7 counter",
+                        detail: "EU platforms report sellers with 30 or more sales, or 2,000 EUR or more, in a year. The counter uses the sales you recorded per platform.",
+                    },
+                ],
+                result: "Your figures are available outside Vintrack whenever you need them.",
+                note: "Finance helps you keep records. It is not tax advice; ask a tax adviser how your sales are taxed.",
+                action: { label: "Open Reports", href: "/finance/reports" },
             },
         ],
     },

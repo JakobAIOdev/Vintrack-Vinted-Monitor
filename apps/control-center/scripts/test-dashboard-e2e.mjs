@@ -13,6 +13,7 @@ const testFiles = [
     "extension-inline.spec.ts",
     "control-center-ux.spec.ts",
     "feed.spec.ts",
+    "finance.spec.ts",
     "admin.spec.ts",
     "member-bans.spec.ts",
     "announcement.spec.ts",

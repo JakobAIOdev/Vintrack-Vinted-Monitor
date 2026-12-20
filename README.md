@@ -70,6 +70,8 @@
   health-scored starter pools with regional readiness.
 - **🛍️ Optional account actions** — link an account you control to like items,
   send offers, message sellers, and open native checkout.
+- **💶 Reseller finance** — track purchases, inventory, sales and expenses,
+  with profit reports, bundle splits, CSV export and import.
 - **🏠 Built to self-host** — deploy the complete stack with Docker Compose,
   Caddy, PostgreSQL, Redis, and forward-only migrations.
 
@@ -511,6 +513,7 @@ maintained app directory.
 | [Browser extension](docs/browser-extension.md) | Demo, localhost, and self-hosted Chrome/Firefox installation |
 | [Account automations](docs/account-automations.md) | Set up automatic offers and messages |
 | [Relist listings](docs/relist-listings.md) | Delete and upload one of your listings again |
+| [Finance](docs/finance.md) | Track purchases, inventory, sales, expenses and profit |
 | [Oneclick checkout](docs/checkout-module.md) | Enable checkout, delivery and payment preferences |
 | [Checkout notifications](docs/checkout-notifications.md) | Configure admin Discord checkout notifications |
 | [Extension privacy](docs/browser-extension-privacy.md) | Data use, storage and deletion |
