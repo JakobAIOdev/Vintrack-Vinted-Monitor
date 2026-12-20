@@ -1,9 +1,10 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/theme-provider";
 import { CheckoutRiskDialog } from "@/components/checkout/checkout-risk-dialog";
+import { ServiceWorkerRegistration } from "@/components/pwa/service-worker-registration";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -15,6 +16,22 @@ export const metadata: Metadata = {
         index: false,
         follow: false,
     },
+    applicationName: "Vintrack",
+    appleWebApp: {
+        capable: true,
+        title: "Vintrack",
+        statusBarStyle: "default",
+    },
+};
+
+export const viewport: Viewport = {
+    width: "device-width",
+    initialScale: 1,
+    viewportFit: "cover",
+    themeColor: [
+        { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+        { media: "(prefers-color-scheme: dark)", color: "#09090b" },
+    ],
 };
 
 export default function RootLayout({
@@ -29,6 +46,7 @@ export default function RootLayout({
                     {children}
                     <CheckoutRiskDialog />
                     <Toaster position="top-right" richColors />
+                    <ServiceWorkerRegistration />
                 </ThemeProvider>
             </body>
         </html>

@@ -30,6 +30,24 @@ export type ChangelogRelease = {
 // going wrong, never internal refactors, CI or infrastructure work.
 export const CHANGELOG: readonly ChangelogRelease[] = [
     {
+        id: "2.12.0",
+        versions: "v2.12.0",
+        date: "2026-12-20",
+        title: "Vintrack on your phone",
+        items: [
+            {
+                kind: "new",
+                title: "Install Vintrack as an app",
+                description:
+                    "Add Vintrack to your home screen on iPhone or Android. It opens full screen like an app, straight into your dashboard.",
+                link: {
+                    href: "/guide/quick-start#install-app",
+                    label: "How to install",
+                },
+            },
+        ],
+    },
+    {
         id: "2.11.0",
         versions: "v2.11.0",
         date: "2026-12-19",
