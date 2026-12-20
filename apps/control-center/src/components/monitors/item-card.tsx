@@ -19,12 +19,14 @@ import {
     MapPin,
     Clock3,
     UserRound,
+    PackagePlus,
 } from "lucide-react";
 import Link from "next/link";
 import { useVintedAccount } from "@/components/account-provider";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { CheckoutRunError, runItemCheckout } from "@/lib/open-checkout";
+import { prefillFromListing, purchaseHref } from "@/lib/finance/prefill";
 import {
     Dialog,
     DialogContent,
@@ -94,6 +96,7 @@ function ItemCardComponent({
         sessionActive,
         invalidateSession,
         checkoutEnabled,
+        financeEnabled,
         likedIds,
         addLike,
         removeLike,
@@ -477,6 +480,32 @@ function ItemCardComponent({
                                 {item.rating}
                             </span>
                         ) : null}
+                        {financeEnabled && (
+                            <Link
+                                prefetch={false}
+                                href={purchaseHref(
+                                    prefillFromListing({
+                                        id: item.id,
+                                        title: item.title,
+                                        brand: item.brand,
+                                        size: item.size,
+                                        condition: item.condition,
+                                        url: item.url,
+                                        imageUrl: item.image_url,
+                                        price: item.price,
+                                        totalPrice: item.total_price,
+                                    }),
+                                )}
+                                className={cn(
+                                    "ui-action text-muted-foreground grid size-8 shrink-0 place-items-center rounded-lg hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-400",
+                                    !item.rating && "ml-auto",
+                                )}
+                                title="Bought it? Add to Finance"
+                                aria-label="Add to Finance"
+                            >
+                                <PackagePlus className="h-4 w-4" />
+                            </Link>
+                        )}
                         {item.seller_id && (
                             <button
                                 type="button"

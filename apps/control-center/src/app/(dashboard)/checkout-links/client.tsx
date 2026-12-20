@@ -7,6 +7,7 @@ import {
     Copy,
     ExternalLink,
     Link2,
+    PackagePlus,
     RefreshCw,
     ShoppingCart,
 } from "lucide-react";
@@ -17,6 +18,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { CHECKOUT_CONSENT_REQUIRED } from "@/lib/checkout-consent";
 import { requestCheckoutConsent } from "@/lib/checkout-consent.client";
+import { purchaseHref } from "@/lib/finance/prefill";
+import Link from "next/link";
 
 type CheckoutLinkEntry = {
     item_id: number;
@@ -30,6 +33,12 @@ type CheckoutLinkEntry = {
     created_at: string;
 };
 
+function checkoutItemUrl(entry: CheckoutLinkEntry) {
+    const host = entry.domain?.replace(/^https?:\/\//, "").split("/")[0];
+    if (!host || !/^(www\.)?vinted\.[a-z.]+$/i.test(host)) return undefined;
+    return `https://${host}/items/${entry.item_id}`;
+}
+
 function formatTimestamp(value: string) {
     const parsed = new Date(value);
     if (Number.isNaN(parsed.getTime())) {
@@ -39,7 +48,7 @@ function formatTimestamp(value: string) {
 }
 
 export function CheckoutLinksClient() {
-    const { linked, loading: accountLoading } = useVintedAccount();
+    const { linked, loading: accountLoading, financeEnabled } = useVintedAccount();
     const [links, setLinks] = useState<CheckoutLinkEntry[]>([]);
     const [loading, setLoading] = useState(true);
 
@@ -166,12 +175,33 @@ export function CheckoutLinksClient() {
                                                 : ""}
                                         </p>
                                     </div>
-                                    <Badge
-                                        variant="outline"
-                                        className="w-fit uppercase"
-                                    >
-                                        {entry.status.replaceAll("_", " ")}
-                                    </Badge>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <Badge
+                                            variant="outline"
+                                            className="w-fit uppercase"
+                                        >
+                                            {entry.status.replaceAll("_", " ")}
+                                        </Badge>
+                                        {financeEnabled ? (
+                                            <Button
+                                                asChild
+                                                variant="outline"
+                                                size="xs"
+                                            >
+                                                <Link
+                                                    prefetch={false}
+                                                    href={purchaseHref({
+                                                        vintedItemId: String(entry.item_id),
+                                                        sourceUrl: checkoutItemUrl(entry),
+                                                        platform: "vinted",
+                                                    })}
+                                                >
+                                                    <PackagePlus />
+                                                    Add to Finance
+                                                </Link>
+                                            </Button>
+                                        ) : null}
+                                    </div>
                                 </div>
                             </CardHeader>
                             <CardContent className="space-y-4">

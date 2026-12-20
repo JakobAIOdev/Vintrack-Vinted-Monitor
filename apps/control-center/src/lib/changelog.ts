@@ -33,8 +33,24 @@ export const CHANGELOG: readonly ChangelogRelease[] = [
         id: "2.13.0",
         versions: "v2.13.0",
         date: "2026-12-20",
-        title: "Push notifications on your phone",
+        title: "Finance for resellers and push notifications",
         items: [
+            {
+                kind: "new",
+                title: "Track what you buy, sell and earn",
+                description:
+                    "Finance keeps your inventory, purchases, sales and expenses in one place. See profit, margin and slow movers at a glance, split bundles, set a monthly goal, and export everything as CSV.",
+                feature: "finance",
+                link: { href: "/finance", label: "Open Finance" },
+            },
+            {
+                kind: "new",
+                title: "Add to Finance from any listing",
+                description:
+                    "Bought something from your feed, Liked Items or Checkout Links? One click fills in the purchase. With a linked account, sold listings show up as sales to confirm.",
+                feature: "finance",
+                link: { href: "/guide/finance", label: "Read the guide" },
+            },
             {
                 kind: "new",
                 title: "App push notifications",

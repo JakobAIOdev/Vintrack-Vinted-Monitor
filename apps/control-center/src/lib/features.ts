@@ -15,6 +15,7 @@ export const FEATURE_KEYS = [
     "auto_offers",
     "auto_messages",
     "checkout_links",
+    "finance",
 ] as const;
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
@@ -58,6 +59,16 @@ export const FEATURE_DEFINITIONS: readonly FeatureDefinition[] = [
             "Track price changes for individual Vinted items and send alerts when their price drops.",
         disabledEffect:
             "Hides Price Watch, blocks page and API access, stops new worker claims, and pauses affected active watches.",
+        group: "Tracking",
+        dependencies: [],
+    },
+    {
+        key: "finance",
+        label: "Finance",
+        description:
+            "Track purchases, inventory, sales and expenses, with profit reports and CSV export.",
+        disabledEffect:
+            "Hides Finance and blocks its pages, actions and exports. Recorded finance data is kept.",
         group: "Tracking",
         dependencies: [],
     },

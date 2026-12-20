@@ -6,6 +6,7 @@ import {
     LifeBuoy,
     MonitorDot,
     UserRound,
+    Wallet,
 } from "lucide-react";
 import { GuideHeader } from "@/components/guides/guide-content";
 import { GUIDE_TOPICS, guideHref } from "@/lib/guides";
@@ -21,7 +22,7 @@ export function generateMetadata() {
     });
 }
 
-const icons = [BookOpen, MonitorDot, Bell, UserRound, LifeBuoy];
+const icons = [BookOpen, MonitorDot, Bell, UserRound, Wallet, LifeBuoy];
 
 export default function PublicGuidesPage() {
     return (
