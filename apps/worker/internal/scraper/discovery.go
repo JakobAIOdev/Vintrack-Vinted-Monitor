@@ -97,7 +97,7 @@ func discoveryProxyFingerprint(m model.Monitor) string {
 
 func discoveryMonitorFingerprint(m model.Monitor) string {
 	return fmt.Sprintf(
-		"%d|%s|discord=%v:%s|telegram=%v:%s|dedupe=%v",
+		"%d|%s|discord=%v:%s|telegram=%v:%s|dedupe=%v|market=%v",
 		m.ID,
 		monitorConfigFingerprint(m),
 		m.WebhookActive,
@@ -105,6 +105,7 @@ func discoveryMonitorFingerprint(m model.Monitor) string {
 		m.TelegramActive,
 		nullString(m.TelegramChatID),
 		m.DedupeMonitorAlerts,
+		m.MarketSignalsEnabled,
 	)
 }
 

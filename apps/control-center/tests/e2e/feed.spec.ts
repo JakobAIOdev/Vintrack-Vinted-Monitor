@@ -137,9 +137,79 @@ test.describe("dashboard feed", () => {
         await expect(nikeCard.getByText("19.00 EUR")).toBeVisible();
         await expect(nikeCard.getByText("24.49 EUR total")).toBeVisible();
         await expect(nikeCard.getByText("E2E Mock Feed")).toBeVisible();
+        const marketBadge = nikeCard.getByText("58% below market");
+        await expect(marketBadge).toBeVisible();
+        await expect(marketBadge).toHaveAttribute(
+            "title",
+            /Median .*45.*across 18 similar listings.*not sold prices/,
+        );
+        const riskBadge = nikeCard.getByText(
+            "Price far below comparable listings",
+        );
+        await expect(riskBadge).toBeVisible();
+        await expect(riskBadge).toHaveAttribute(
+            "title",
+            /not a verdict on authenticity/,
+        );
+        const carharttCard = page
+            .getByTestId("item-card")
+            .filter({ hasText: "E2E Carhartt Detroit Jacket" })
+            .first();
+        await expect(carharttCard).toBeVisible();
+        await expect(carharttCard.getByText(/market/)).toHaveCount(0);
 
         await expect(
             nikeCard.locator('img[src="/mock-images/vinted-1.svg"]').first(),
+        ).toBeVisible();
+    });
+
+    test("shows market price and risk hints only while the setting is on", async ({
+        page,
+    }, testInfo) => {
+        test.skip(
+            testInfo.project.name !== "chromium",
+            "Global member preference mutation is covered once.",
+        );
+        const nikeCard = page
+            .getByTestId("item-card")
+            .filter({ hasText: "E2E Nike Dunk Low Retro" })
+            .first();
+        const setMarketSignals = async (enabled: boolean) => {
+            await page.goto("/monitors");
+            await page
+                .getByRole("button", { name: "Dashboard settings" })
+                .click();
+            const alerts = page
+                .getByRole("dialog", { name: "Dashboard settings" })
+                .getByRole("tabpanel", { name: "Alerts" });
+            const toggle = alerts.getByRole("switch", {
+                name: "Toggle market price and risk hints",
+            });
+            await expect(toggle).toHaveAttribute(
+                "aria-checked",
+                String(!enabled),
+            );
+            await toggle.click();
+            await expect(toggle).toHaveAttribute(
+                "aria-checked",
+                String(enabled),
+            );
+            await expect(toggle).toBeEnabled();
+        };
+
+        await setMarketSignals(false);
+        await page.goto("/feed");
+        await expect(nikeCard).toBeVisible();
+        await expect(nikeCard.getByText("58% below market")).toHaveCount(0);
+        await expect(
+            nikeCard.getByText("Price far below comparable listings"),
+        ).toHaveCount(0);
+
+        await setMarketSignals(true);
+        await page.goto("/feed");
+        await expect(nikeCard.getByText("58% below market")).toBeVisible();
+        await expect(
+            nikeCard.getByText("Price far below comparable listings"),
         ).toBeVisible();
     });
 

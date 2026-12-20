@@ -83,6 +83,7 @@ import {
 import { testDiscordWebhook } from "@/actions/monitor";
 import {
     updateDiscordMessageStyle,
+    updateMarketSignals,
     updateMonitorAlertDedupe,
     updateTelegramMessageStyle,
 } from "@/actions/account";
@@ -295,6 +296,7 @@ function getDemoMonitorLabel(monitor: Monitor, now: number) {
 export function DashboardClient({
     initialMonitors,
     initialDedupeMonitorAlerts,
+    initialMarketSignalsEnabled,
     initialTelegramMessageStyle,
     initialDiscordMessageStyle,
     quickStartEligible,
@@ -309,6 +311,7 @@ export function DashboardClient({
     initialMonitors: Monitor[];
     userName: string;
     initialDedupeMonitorAlerts: boolean;
+    initialMarketSignalsEnabled: boolean;
     initialTelegramMessageStyle: NotificationMessageStyle;
     initialDiscordMessageStyle: NotificationMessageStyle;
     quickStartEligible: boolean;
@@ -397,6 +400,11 @@ export function DashboardClient({
         null,
     );
     const [isDedupePending, startDedupeTransition] = useTransition();
+    const [marketSignalsEnabled, setMarketSignalsEnabled] = useState(
+        initialMarketSignalsEnabled,
+    );
+    const [isMarketSignalsPending, startMarketSignalsTransition] =
+        useTransition();
     const [isTelegramStylePending, startTelegramStyleTransition] =
         useTransition();
     const [isDiscordStylePending, startDiscordStyleTransition] =
@@ -965,6 +973,23 @@ export function DashboardClient({
                 checked
                     ? "Duplicate item alerts are collapsed"
                     : "Monitor alerts are independent again",
+            );
+        });
+    };
+
+    const handleMarketSignalsChange = (checked: boolean) => {
+        setMarketSignalsEnabled(checked);
+        startMarketSignalsTransition(async () => {
+            const result = await updateMarketSignals(checked);
+            if ("error" in result) {
+                setMarketSignalsEnabled(!checked);
+                toast.error(result.error);
+                return;
+            }
+            toast.success(
+                checked
+                    ? "Market price and risk hints are on for new matches"
+                    : "Market price and risk hints are off",
             );
         });
     };
@@ -2533,6 +2558,41 @@ export function DashboardClient({
                                     checked={dedupeMonitorAlerts}
                                     disabled={isDedupePending}
                                     onCheckedChange={handleDedupeChange}
+                                />
+                            </div>
+
+                            <div className="border-border/80 bg-muted/30 flex items-center justify-between gap-4 rounded-lg border p-3">
+                                <div className="space-y-0.5">
+                                    <div className="flex items-center gap-2">
+                                        <Label
+                                            htmlFor="market-signals"
+                                            className="text-sm font-medium"
+                                        >
+                                            Market price and risk hints
+                                        </Label>
+                                        <Badge
+                                            variant="outline"
+                                            className="bg-background text-[10px]"
+                                        >
+                                            {marketSignalsEnabled
+                                                ? "On"
+                                                : "Off"}
+                                        </Badge>
+                                    </div>
+                                    <p className="text-muted-foreground text-[12px]">
+                                        Compare new matches with similar
+                                        listings and flag ones worth a closer
+                                        look, in the feed and in alerts. Risk
+                                        hints are heuristic, not a verdict on
+                                        authenticity.
+                                    </p>
+                                </div>
+                                <Switch
+                                    id="market-signals"
+                                    aria-label="Toggle market price and risk hints"
+                                    checked={marketSignalsEnabled}
+                                    disabled={isMarketSignalsPending}
+                                    onCheckedChange={handleMarketSignalsChange}
                                 />
                             </div>
 

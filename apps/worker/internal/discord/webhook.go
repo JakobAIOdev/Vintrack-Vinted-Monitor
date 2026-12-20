@@ -295,6 +295,8 @@ func buildCompactFields(item model.Item) []map[string]interface{} {
 		{name: "Condition", value: item.Condition},
 		{name: "Region", value: item.Location},
 		{name: "Seller rating", value: item.Rating},
+		{name: "Market", value: compactMarketValue(item)},
+		{name: "Risk hints", value: model.RiskSummary(item)},
 	}
 
 	fields := make([]map[string]interface{}, 0, len(values))
@@ -439,6 +441,16 @@ func buildFields(item model.Item) []map[string]interface{} {
 			"name": "Seller", "value": "@" + item.SellerLogin, "inline": true,
 		})
 	}
+	if summary := model.MarketSummary(item); summary != "" {
+		fields = append(fields, map[string]interface{}{
+			"name": "Market price", "value": summary, "inline": false,
+		})
+	}
+	if risks := model.RiskSummary(item); risks != "" {
+		fields = append(fields, map[string]interface{}{
+			"name": "⚠️ Risk hints", "value": risks + "\n*Heuristic hints, not a verdict on authenticity.*", "inline": false,
+		})
+	}
 	if !item.FoundAt.IsZero() {
 		fields = append(fields, map[string]interface{}{
 			"name": "Detected", "value": fmt.Sprintf("<t:%d:R>", item.FoundAt.Unix()), "inline": true,
@@ -454,6 +466,15 @@ func itemPriceValue(item model.Item) string {
 		priceValue = fmt.Sprintf("**%s**\n%s total", fallbackText(item.Price, "Unknown"), item.TotalPrice)
 	}
 	return priceValue
+}
+
+// compactMarketValue is "32% below market (median 45.00 EUR)", or "".
+func compactMarketValue(item model.Item) string {
+	label := model.MarketDeltaLabel(item)
+	if label == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s (median %s)", label, model.FormatMinor(item.MedianMinor, item.Currency))
 }
 
 func isHTTPURL(rawURL string) bool {

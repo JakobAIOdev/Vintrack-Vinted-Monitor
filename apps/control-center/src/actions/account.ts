@@ -148,6 +148,22 @@ export async function updateMonitorAlertDedupe(enabled: boolean) {
     return { success: true, dedupe_monitor_alerts: enabled };
 }
 
+export async function updateMarketSignals(enabled: boolean) {
+    const session = await auth();
+    if (!session?.user?.id) {
+        return { error: "Not authenticated" };
+    }
+
+    await db.user.update({
+        where: { id: session.user.id },
+        data: { market_signals_enabled: enabled },
+    });
+    revalidatePath("/dashboard");
+    revalidatePath("/monitors");
+    revalidatePath("/feed");
+    return { success: true, market_signals_enabled: enabled };
+}
+
 async function updateNotificationMessageStyle(
     channel: "telegram" | "discord",
     style: NotificationMessageStyle,

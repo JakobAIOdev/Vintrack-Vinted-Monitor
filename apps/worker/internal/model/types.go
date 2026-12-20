@@ -61,6 +61,9 @@ type Monitor struct {
 	TelegramActive        bool
 	NotificationsEnabled  bool
 	DedupeMonitorAlerts   bool
+	// MarketSignalsEnabled is the member's opt-in for market estimates and
+	// risk hints on detected items.
+	MarketSignalsEnabled  bool
 	TelegramMessageStyle  NotificationMessageStyle
 	DiscordMessageStyle   NotificationMessageStyle
 	BannedSellerIDs       []int64
@@ -162,6 +165,26 @@ type Item struct {
 	SellerURL             string    `json:"seller_profile_url,omitempty"`
 	CheckoutStartURL      string    `json:"checkout_start_url,omitempty"`
 	FoundAt               time.Time `json:"found_at"`
+	// PriceMinor is the listing price in minor units of Currency; zero when the
+	// catalog amount could not be parsed.
+	PriceMinor int64  `json:"price_minor,omitempty"`
+	Currency   string `json:"currency,omitempty"`
+	// *MarketEstimate is embedded so its fields stay flat in the live-feed and
+	// alert payloads, matching the items table columns.
+	*MarketEstimate
+	// RiskSignals are heuristic hints (RiskSignal* codes). They are never a
+	// verdict about authenticity.
+	RiskSignals []string `json:"risk_signals,omitempty"`
+}
+
+// MarketEstimate summarises the asking prices of comparable listings that the
+// monitor recently saw. It describes current offers, not sold prices.
+type MarketEstimate struct {
+	MedianMinor int64  `json:"market_median_minor"`
+	P25Minor    int64  `json:"market_p25_minor"`
+	P75Minor    int64  `json:"market_p75_minor"`
+	SampleSize  int    `json:"market_sample_size"`
+	Scope       string `json:"market_scope"`
 }
 
 type MonitorHealth struct {

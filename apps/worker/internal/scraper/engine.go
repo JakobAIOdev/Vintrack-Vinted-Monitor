@@ -49,6 +49,7 @@ type Engine struct {
 	sellerFlightsMu        sync.Mutex
 	sellerFlights          map[string]*sellerFetchFlight
 	sellerRefreshes        sync.Map
+	market                 *marketBook
 	notificationPolicies   map[int]notificationPolicy
 	notificationPoliciesMu sync.RWMutex
 	freeProxySuccessSeen   map[string]time.Time
@@ -123,6 +124,7 @@ func NewEngine(db *database.Store, pm *proxy.Manager, freePM *proxy.RegionPools)
 		pools:                  make(map[string]*ClientPool),
 		enrichers:              make(map[string]*SellerEnricher),
 		sellerFlights:          make(map[string]*sellerFetchFlight),
+		market:                 newMarketBook(),
 		notificationPolicies:   make(map[int]notificationPolicy),
 		freeProxySuccessSeen:   make(map[string]time.Time),
 		freePacingPolicy:       loadFreeProxyPacingPolicy(db),
@@ -589,6 +591,8 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 	baselinesLoaded := false
 	var totalErrors int64
 	localSeen := make(map[int64]time.Time, 128)
+	priceWindow := e.market.acquire(m)
+	defer e.market.release(m.ID, priceWindow)
 	waitingForProxy := initialProxyWait
 	proxyRecoverySuccesses := 0
 	proxyRecoveryStartedAt := time.Time{}
@@ -738,6 +742,7 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 				m.TelegramActive = updated.TelegramActive
 				m.NotificationsEnabled = updated.NotificationsEnabled
 				m.DedupeMonitorAlerts = updated.DedupeMonitorAlerts
+				m.MarketSignalsEnabled = updated.MarketSignalsEnabled
 				m.AllowedCountries = updated.AllowedCountries
 				m.Status = updated.Status
 				m.ProxyGroupLimitBytes = updated.ProxyGroupLimitBytes
@@ -967,6 +972,9 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 		}
 
 		items, titleBlockedCount := filterTitleOnlyItems(result.items, m.Query, m.TitleOnly)
+		// Every successful page feeds the comparable-price window, including
+		// the muted baseline, so estimates are ready before the first match.
+		e.market.observe(priceWindow, items, time.Now())
 		if titleBlockedCount > 0 && (checks <= 3 || checks%100 == 0) {
 			log.Printf("[%d] skipped %d items because their titles did not match the query", m.ID, titleBlockedCount)
 		}
@@ -1178,6 +1186,7 @@ func (e *Engine) handleDetectedItem(ctx context.Context, monitor model.Monitor, 
 		return false
 	}
 	item := e.buildItems(monitor, []model.VintedItem{vintedItem})[0]
+	e.applyListingInsights(&item, monitor, vintedItem)
 	log.Printf("[%d] NEW via %s: %s (%s) [%s]", monitor.ID, source, item.Title, item.Price, item.Size)
 	strictSellerGate := requiresSellerEnrichment(monitor)
 	publishNow, alertAfterEnrich := detectedItemAlertPlan(

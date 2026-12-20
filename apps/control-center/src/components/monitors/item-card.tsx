@@ -34,8 +34,10 @@ import {
     DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import type { MarketSignalFields } from "@/lib/market-signals";
+import { MarketSignals } from "@/components/monitors/market-signals";
 
-export type ItemData = {
+export type ItemData = MarketSignalFields & {
     id: string;
     monitor_id: number;
     title: string | null;
@@ -456,6 +458,8 @@ function ItemCardComponent({
                         </span>
                     ) : null}
                 </div>
+
+                <MarketSignals item={item} />
 
                 <div className="mt-auto">
                     <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs empty:hidden">

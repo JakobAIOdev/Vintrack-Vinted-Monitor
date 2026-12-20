@@ -45,6 +45,7 @@ export default async function MonitorsPage() {
             select: {
                 role: true,
                 dedupe_monitor_alerts: true,
+                market_signals_enabled: true,
                 telegram_message_style: true,
                 discord_message_style: true,
                 monitor_onboarding_status: true,
@@ -288,6 +289,9 @@ export default async function MonitorsPage() {
                 userName={session.user.name || "User"}
                 initialDedupeMonitorAlerts={
                     userSettings?.dedupe_monitor_alerts ?? false
+                }
+                initialMarketSignalsEnabled={
+                    userSettings?.market_signals_enabled ?? false
                 }
                 initialTelegramMessageStyle={normalizeNotificationMessageStyle(
                     userSettings?.telegram_message_style,

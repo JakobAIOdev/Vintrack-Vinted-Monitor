@@ -1,4 +1,9 @@
 import { guardApiFeature } from "@/lib/features.server";
+import {
+    marketSignalSelect,
+    marketSignalsForResponse,
+} from "@/lib/market-signals";
+import { isMarketSignalsEnabled } from "@/lib/market-signals.server";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
@@ -24,7 +29,10 @@ export async function GET(request: Request) {
         const itemCap = normalizeLiveFeedItemCap(
             new URL(request.url).searchParams.get("limit"),
         );
-        const keys = await getRecentVisibleItemKeys(session.user.id, itemCap);
+        const [keys, marketSignalsEnabled] = await Promise.all([
+            getRecentVisibleItemKeys(session.user.id, itemCap),
+            isMarketSignalsEnabled(session.user.id),
+        ]);
         const items = await loadItemsInKeyOrder(keys, (where) =>
             db.items.findMany({
                 where,
@@ -46,6 +54,7 @@ export async function GET(request: Request) {
                     seller_id: true,
                     seller_login: true,
                     seller_profile_url: true,
+                    ...marketSignalSelect,
                     monitors: {
                         select: { name: true },
                     },
@@ -57,6 +66,7 @@ export async function GET(request: Request) {
             ...item,
             id: item.id.toString(),
             seller_id: item.seller_id?.toString() || null,
+            ...marketSignalsForResponse(item, marketSignalsEnabled),
             seller_profile_url:
                 item.seller_profile_url ||
                 buildSellerProfileUrl(

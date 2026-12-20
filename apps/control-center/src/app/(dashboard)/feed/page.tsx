@@ -148,6 +148,22 @@ export default function FeedPage() {
                         newItem.seller_profile_url ||
                         existing.seller_profile_url,
                     total_price: newItem.total_price || existing.total_price,
+                    // An enrichment update re-sends the estimate and may add
+                    // a seller-based risk hint.
+                    market_median_minor:
+                        newItem.market_median_minor ??
+                        existing.market_median_minor,
+                    market_p25_minor:
+                        newItem.market_p25_minor ?? existing.market_p25_minor,
+                    market_p75_minor:
+                        newItem.market_p75_minor ?? existing.market_p75_minor,
+                    market_sample_size:
+                        newItem.market_sample_size ??
+                        existing.market_sample_size,
+                    market_scope: newItem.market_scope ?? existing.market_scope,
+                    price_minor: newItem.price_minor ?? existing.price_minor,
+                    currency: newItem.currency ?? existing.currency,
+                    risk_signals: newItem.risk_signals ?? existing.risk_signals,
                 };
                 const updated = [...prev];
                 updated[existingIdx] = merged;

@@ -1,4 +1,9 @@
 import { NextResponse } from "next/server";
+import {
+    marketSignalSelect,
+    marketSignalsForResponse,
+} from "@/lib/market-signals";
+import { isMarketSignalsEnabled } from "@/lib/market-signals.server";
 import { db } from "@/lib/db";
 import { auth } from "@/auth";
 import {
@@ -31,7 +36,10 @@ export async function GET(
     }
 
     try {
-        const bannedSellerIds = await getBannedSellerIds(session.user.id);
+        const [bannedSellerIds, marketSignalsEnabled] = await Promise.all([
+            getBannedSellerIds(session.user.id),
+            isMarketSignalsEnabled(session.user.id),
+        ]);
         const items = await db.items.findMany({
             where: {
                 monitor_id: monitorId,
@@ -57,6 +65,7 @@ export async function GET(
                 seller_id: true,
                 seller_login: true,
                 seller_profile_url: true,
+                ...marketSignalSelect,
             },
         });
 
@@ -64,6 +73,7 @@ export async function GET(
             ...item,
             id: item.id.toString(),
             seller_id: item.seller_id?.toString() || null,
+            ...marketSignalsForResponse(item, marketSignalsEnabled),
             seller_profile_url:
                 item.seller_profile_url ||
                 buildSellerProfileUrl(

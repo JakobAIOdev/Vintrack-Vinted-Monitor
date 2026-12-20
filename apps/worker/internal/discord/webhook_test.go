@@ -401,3 +401,43 @@ func TestBuildFieldsProvidesStableCoreFields(t *testing.T) {
 		t.Fatalf("expected empty size and condition fallbacks, got %#v", fields)
 	}
 }
+
+func TestItemWebhookShowsMarketPriceAndRiskHints(t *testing.T) {
+	t.Setenv("APP_PUBLIC_URL", "http://localhost:3000")
+	item := model.Item{
+		ID: 42, MonitorID: 7, Title: "Nike Dunk Low", Price: "34.00 EUR", URL: "https://www.vinted.de/items/42",
+		PriceMinor: 3400, Currency: "EUR",
+		MarketEstimate: &model.MarketEstimate{MedianMinor: 5000, P25Minor: 4200, P75Minor: 6000, SampleSize: 24, Scope: model.MarketScopeSimilar},
+		RiskSignals:    []string{model.RiskSignalReplicaKeywords},
+	}
+	fieldValues := func(payload map[string]interface{}) map[string]string {
+		embed := payload["embeds"].([]map[string]interface{})[0]
+		values := make(map[string]string)
+		fields, _ := embed["fields"].([]map[string]interface{})
+		for _, field := range fields {
+			values[field["name"].(string)], _ = field["value"].(string)
+		}
+		return values
+	}
+
+	rich := fieldValues(buildItemWebhookPayload(item, "Dunks", "server", model.NotificationMessageStyleRich))
+	if rich["Market price"] != model.MarketSummary(item) {
+		t.Fatalf("rich market field = %q", rich["Market price"])
+	}
+	if !strings.Contains(rich["⚠️ Risk hints"], "replica terms") || !strings.Contains(rich["⚠️ Risk hints"], "not a verdict") {
+		t.Fatalf("rich risk field = %q", rich["⚠️ Risk hints"])
+	}
+
+	compact := fieldValues(buildItemWebhookPayload(item, "Dunks", "server", model.NotificationMessageStyleCompact))
+	if compact["Market"] != "32% below market (median 50.00 EUR)" {
+		t.Fatalf("compact market field = %q", compact["Market"])
+	}
+	if compact["Risk hints"] != model.RiskSummary(item) {
+		t.Fatalf("compact risk field = %q", compact["Risk hints"])
+	}
+
+	plain := fieldValues(buildItemWebhookPayload(model.Item{Title: "Plain", URL: item.URL}, "Dunks", "server", model.NotificationMessageStyleCompact))
+	if _, ok := plain["Market"]; ok {
+		t.Fatalf("item without an estimate got a market field: %#v", plain)
+	}
+}

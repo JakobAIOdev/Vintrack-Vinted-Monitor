@@ -28,6 +28,14 @@ const items = [
             "/mock-images/vinted-3.svg",
         ],
         found_at: new Date(Date.now() - 60_000),
+        price_minor: BigInt(1900),
+        currency: "EUR",
+        market_median_minor: BigInt(4500),
+        market_p25_minor: BigInt(3800),
+        market_p75_minor: BigInt(5200),
+        market_sample_size: 18,
+        market_scope: "similar",
+        risk_signals: ["far_below_market"],
     },
     {
         id: BigInt(990002),
@@ -83,6 +91,7 @@ async function main() {
             monitor_onboarding_status: onboardingMode ? "pending" : "completed",
             telegram_message_style: "rich",
             discord_message_style: "rich",
+            market_signals_enabled: !onboardingMode,
         },
         update: {
             name: "E2E User",
@@ -91,6 +100,7 @@ async function main() {
             monitor_onboarding_status: onboardingMode ? "pending" : "completed",
             telegram_message_style: "rich",
             discord_message_style: "rich",
+            market_signals_enabled: !onboardingMode,
         },
     });
 
