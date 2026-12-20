@@ -126,6 +126,32 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
                     },
                 ],
             },
+            {
+                id: "install-app",
+                title: "Install Vintrack on your phone",
+                summary:
+                    "Add Vintrack to your home screen so it opens full screen like an app, without the browser bar.",
+                steps: [
+                    {
+                        title: "Open Vintrack in your phone's browser",
+                        detail: "Use Safari on iPhone or iPad and Chrome on Android, and sign in once.",
+                    },
+                    {
+                        title: "On iPhone or iPad",
+                        detail: "Tap Share, then Add to Home Screen, and confirm with Add.",
+                    },
+                    {
+                        title: "On Android",
+                        detail: "Open the Chrome menu and select Install app or Add to Home screen.",
+                    },
+                    {
+                        title: "Start it from your home screen",
+                        detail: "Tap the Vintrack icon. It opens your dashboard, and you stay signed in.",
+                    },
+                ],
+                result: "Vintrack has its own icon on your home screen and opens without the browser interface.",
+                note: "Alerts still arrive through Discord or Telegram. Keep one of them enabled to be notified while the app is closed.",
+            },
         ],
     },
     {

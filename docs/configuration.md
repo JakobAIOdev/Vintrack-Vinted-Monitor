@@ -60,6 +60,10 @@ command behind your own reverse proxy and forward it to `127.0.0.1:3000`.
 `make setup` writes both values for either case, and `make config-check`
 reports a `VINTRACK_SITE_ADDRESS` that does not match the `AUTH_URL` hostname.
 
+Members can install the dashboard on their phone's home screen. Browsers only
+offer this on HTTPS origins (or `localhost`), so an instance behind plain HTTP
+works in the browser but cannot be installed as an app.
+
 Search indexing is disabled by default so self-hosted instances do not compete
 with identical marketing content accidentally. Enable `SEO_INDEXING_ENABLED`
 only for a deliberately public deployment with a valid `AUTH_URL`.

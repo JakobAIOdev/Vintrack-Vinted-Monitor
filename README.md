@@ -238,7 +238,7 @@ use `prisma db push --accept-data-loss` against production.
 | Monitoring | Per-monitor intervals, regional catalog sessions, local matching, delayed request hedging, Redis deduplication |
 | Filters | Query, price, category, brand, color, size, condition, seller country, Vinted market |
 | Alerts | Rich Discord embeds, Telegram bot connections, per-monitor notification controls |
-| Dashboard | Monitor management, live feed, operational overview, roles, proxy pool health |
+| Dashboard | Monitor management, live feed, operational overview, roles, proxy pool health, installable on iPhone and Android home screens |
 | Proxies | HTTP(S), SOCKS4/5, authenticated formats, user groups, shared pools, regional validation and cooldown |
 | Account actions | Optional session linking, likes, offers, messages, image galleries, browser-assisted checkout |
 | Identity | Discord OAuth or standards-based OIDC, role-based Free/Premium/Admin access |
@@ -282,6 +282,13 @@ the current rich format.
 
 Notification delivery uses bounded worker pools so slow webhooks do not block
 catalog processing.
+
+### Mobile app
+
+The dashboard is an installable web app. On iPhone or iPad, open it in Safari
+and choose **Share → Add to Home Screen**; on Android, choose **Install app** in
+the Chrome menu. It then opens full screen from its own icon. Installing
+requires the instance to be served over HTTPS.
 
 ### Linked-account actions
 
