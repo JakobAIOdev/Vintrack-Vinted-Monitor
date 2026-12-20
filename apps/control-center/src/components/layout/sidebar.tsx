@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Dialog } from "radix-ui";
 import {
     LayoutDashboard,
@@ -21,6 +21,7 @@ import {
     Link2,
     FlaskConical,
     TrendingDown,
+    Megaphone,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LogoMark } from "@/components/logo-mark";
@@ -31,8 +32,48 @@ import {
     checkoutFeatureDiscoverable,
 } from "@/lib/account-updates";
 import { markAccountUpdatesSeen } from "@/actions/account-updates";
+import {
+    CHANGELOG,
+    CHANGELOG_SEEN_STORAGE_KEY,
+    DISCORD_INVITE_URL,
+    hasUnseenChangelog,
+    latestChangelogId,
+} from "@/lib/changelog";
 
 const GITHUB_SPONSORS_URL = "https://github.com/sponsors/JakobAIOdev";
+
+const CHANGELOG_SEEN_EVENT = "vintrack:changelog-seen";
+
+function subscribeChangelogSeen(onChange: () => void) {
+    window.addEventListener("storage", onChange);
+    window.addEventListener(CHANGELOG_SEEN_EVENT, onChange);
+    return () => {
+        window.removeEventListener("storage", onChange);
+        window.removeEventListener(CHANGELOG_SEEN_EVENT, onChange);
+    };
+}
+
+function readChangelogUnseen() {
+    try {
+        return hasUnseenChangelog(
+            localStorage.getItem(CHANGELOG_SEEN_STORAGE_KEY),
+            latestChangelogId(CHANGELOG),
+        );
+    } catch {
+        return false;
+    }
+}
+
+function markChangelogSeen() {
+    const latest = latestChangelogId(CHANGELOG);
+    if (!latest) return;
+    try {
+        localStorage.setItem(CHANGELOG_SEEN_STORAGE_KEY, latest);
+        window.dispatchEvent(new Event(CHANGELOG_SEEN_EVENT));
+    } catch {
+        // Storage can be unavailable (private mode); the badge just stays.
+    }
+}
 
 type NavItem = {
     href: string;
@@ -78,6 +119,7 @@ const moreNavItems: NavItem[] = [
         feature: "proxy_groups",
     },
     { href: "/guide", label: "Guide", icon: BookOpen },
+    { href: "/changelog", label: "What's new", icon: Megaphone },
     {
         href: "/checkout-links",
         label: "Checkout Links",
@@ -127,6 +169,15 @@ export function Sidebar({ user, isOpen, onClose, features }: SidebarProps) {
             })
             .catch(() => {});
     }, [onAccount, unseenAccountUpdates, router]);
+
+    const changelogUnseen = useSyncExternalStore(
+        subscribeChangelogSeen,
+        readChangelogUnseen,
+        () => false,
+    );
+    useEffect(() => {
+        if (pathname === "/changelog") markChangelogSeen();
+    }, [pathname]);
 
     useEffect(() => {
         const media = window.matchMedia("(min-width: 1024px)");
@@ -232,6 +283,12 @@ export function Sidebar({ user, isOpen, onClose, features }: SidebarProps) {
                                                     New
                                                 </span>
                                             )}
+                                        {item.href === "/changelog" &&
+                                            changelogUnseen && (
+                                                <span className="ml-auto rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300">
+                                                    New
+                                                </span>
+                                            )}
                                         {item.experimental && (
                                             <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400">
                                                 <FlaskConical className="size-3" />
@@ -261,7 +318,7 @@ export function Sidebar({ user, isOpen, onClose, features }: SidebarProps) {
                             label: "Join Discord",
                             title: "Discord",
                             icon: MessageCircle,
-                            href: "https://discord.gg/WbEpEjaWjP",
+                            href: DISCORD_INVITE_URL,
                         },
                         {
                             label: "Star on GitHub",

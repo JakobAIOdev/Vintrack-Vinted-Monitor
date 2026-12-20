@@ -5,6 +5,7 @@ const testFiles = [
     "discord-webhooks.spec.ts",
     "first-alert-star.spec.ts",
     "guides.spec.ts",
+    "changelog.spec.ts",
     "proxy-validation.spec.ts",
     "account-updates.spec.ts",
     "account-automations.spec.ts",
