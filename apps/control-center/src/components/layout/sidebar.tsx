@@ -22,6 +22,7 @@ import {
     FlaskConical,
     TrendingDown,
     Megaphone,
+    ThumbsUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LogoMark } from "@/components/logo-mark";
@@ -41,6 +42,8 @@ import {
 } from "@/lib/changelog";
 
 const GITHUB_SPONSORS_URL = "https://github.com/sponsors/JakobAIOdev";
+const SNEAKERDEV_REVIEW_URL =
+    "https://www.sneakerdev.com/services/e9c9ec35-71a2-43b0-b93b-2c1e8bf2f84d-vintrack";
 
 const CHANGELOG_SEEN_EVENT = "vintrack:changelog-seen";
 
@@ -322,7 +325,7 @@ export function Sidebar({ user, isOpen, onClose, features }: SidebarProps) {
                         },
                         {
                             label: "Star on GitHub",
-                            title: "Star GitHub",
+                            title: "GitHub",
                             icon: Star,
                             href: "https://github.com/JakobAIOdev/Vintrack-Vinted-Monitor",
                         },
@@ -331,6 +334,12 @@ export function Sidebar({ user, isOpen, onClose, features }: SidebarProps) {
                             title: "Sponsor",
                             icon: Heart,
                             href: GITHUB_SPONSORS_URL,
+                        },
+                        {
+                            label: "Rate us on SneakerDev",
+                            title: "Rate us",
+                            icon: ThumbsUp,
+                            href: SNEAKERDEV_REVIEW_URL,
                         },
                     ].map(({ label, title, icon: Icon, href }) => (
                         <a
@@ -341,7 +350,7 @@ export function Sidebar({ user, isOpen, onClose, features }: SidebarProps) {
                             aria-label={label}
                             title={label}
                             className={cn(
-                                "ui-action flex min-h-10 flex-1 flex-col items-center justify-center gap-1 rounded-lg text-[10px] font-medium",
+                                "ui-action flex min-h-10 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg text-[10px] font-medium whitespace-nowrap",
                                 Icon === Star
                                     ? "github-star-action bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-400"
                                     : "hover:bg-sidebar-accent hover:text-foreground",
