@@ -64,6 +64,7 @@ export default async function PriceWatchesPage({
         discordWebhook: watch.discord_webhook ?? "",
         webhookActive: watch.webhook_active,
         telegramActive: watch.telegram_active,
+        pushActive: watch.push_active,
         initialPriceMinor: serializePriceMinor(watch.initial_price_minor),
         armedAt: watch.armed_at?.toISOString() ?? null,
         stoppedReason: watch.stopped_reason,
@@ -99,10 +100,15 @@ export default async function PriceWatchesPage({
         },
     }));
 
+    const pushDeviceCount = await db.push_subscriptions.count({
+        where: { userId },
+    });
+
     return (
         <PriceWatchesClient
             initialWatches={watches}
             hasTelegramConnection={Boolean(telegramConnection)}
+            hasPushDevices={pushDeviceCount > 0}
             activeCount={activeCount}
             activeLimit={limits.priceWatchLimit}
             activeLimitSource={limits.priceWatchLimitSource}

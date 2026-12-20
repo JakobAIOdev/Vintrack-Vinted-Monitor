@@ -21,10 +21,11 @@ export type AlertOutboxMonitor = {
     discord_webhook: string | null;
     webhook_active: boolean;
     telegram_active: boolean;
+    push_active?: boolean;
     notifications_enabled: boolean;
 };
 
-function destinationFingerprint(channel: string, destination: string) {
+export function destinationFingerprint(channel: string, destination: string) {
     return createHash("sha256")
         .update(`${channel.toLowerCase()}\0${destination.trim()}`)
         .digest("hex");
@@ -65,6 +66,22 @@ export async function enqueueMonitorStatusNotification(
                 destination_fingerprint: destinationFingerprint(
                     "telegram",
                     connection.chat_id,
+                ),
+            });
+        }
+    }
+    if (monitor.push_active) {
+        const devices = await client.push_subscriptions.count({
+            where: { userId: monitor.userId },
+        });
+        if (devices > 0) {
+            // Push fans out to every device of the member, so the member is
+            // the destination; the worker resolves the devices when sending.
+            deliveries.push({
+                channel: "push",
+                destination_fingerprint: destinationFingerprint(
+                    "push",
+                    monitor.userId,
                 ),
             });
         }
@@ -115,7 +132,7 @@ export async function enqueueMonitorStatusNotification(
 export async function cancelPendingMonitorNotifications(
     client: AlertOutboxClient,
     monitorId: number,
-    channel?: "discord" | "telegram",
+    channel?: "discord" | "telegram" | "push",
 ) {
     const channelFilter = channel
         ? Prisma.sql`AND delivery.channel = ${channel}`

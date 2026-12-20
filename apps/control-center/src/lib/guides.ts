@@ -150,7 +150,14 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
                     },
                 ],
                 result: "Vintrack has its own icon on your home screen and opens without the browser interface.",
-                note: "Alerts still arrive through Discord or Telegram. Keep one of them enabled to be notified while the app is closed.",
+                note: "To get alerts as notifications on this phone, turn on app push next.",
+                related: [
+                    {
+                        topic: "notifications",
+                        article: "app-push",
+                        label: "Turn on app push",
+                    },
+                ],
             },
         ],
     },
@@ -291,9 +298,9 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
     {
         slug: "notifications",
         label: "Notifications",
-        title: "Connect Discord and Telegram alerts",
+        title: "Connect Discord, Telegram and app push alerts",
         description:
-            "Create a Discord webhook, reuse saved destinations, connect Telegram, and check your notification settings.",
+            "Create a Discord webhook, reuse saved destinations, connect Telegram, turn on app push, and check your notification settings.",
         articles: [
             {
                 id: "discord",
@@ -367,6 +374,36 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
                 ],
                 result: "Vintrack shows a connected Telegram chat and the monitor has Telegram delivery enabled.",
                 note: "If a connection code expires, generate a new command. On a self-hosted instance, the operator must configure the Telegram bot first.",
+                action: {
+                    label: "Open Dashboard settings",
+                    href: "/dashboard",
+                },
+            },
+            {
+                id: "app-push",
+                title: "Get alerts as app push notifications",
+                summary:
+                    "Receive new listings as notifications on your phone or computer, without Discord or Telegram.",
+                steps: [
+                    {
+                        title: "On iPhone or iPad, install Vintrack first",
+                        detail: "iOS only allows push for apps on the Home Screen. In Safari, tap Share, then Add to Home Screen, and open Vintrack from its icon.",
+                    },
+                    {
+                        title: "Turn on push for this device",
+                        detail: "Open Dashboard settings, select App push and choose Turn on. Allow notifications when your device asks.",
+                    },
+                    {
+                        title: "Send a test",
+                        detail: "Choose Test. The notification should arrive within a few seconds, even if Vintrack is closed.",
+                    },
+                    {
+                        title: "Mute push per monitor if needed",
+                        detail: "Push is on for every monitor and Price Watch once a device is set up. Open a monitor's Notifications to switch app push off for that monitor.",
+                    },
+                ],
+                result: "New matching listings arrive as notifications. Tap one to open the listing on Vinted.",
+                note: "Turn on push on each device where you want alerts. Blocked notifications have to be allowed again in your browser or system settings.",
                 action: {
                     label: "Open Dashboard settings",
                     href: "/dashboard",
@@ -538,7 +575,7 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
                 steps: [
                     {
                         title: "Check the monitor's notification switches",
-                        detail: "Enable notifications for the monitor and the individual Discord or Telegram channel, then save.",
+                        detail: "Enable notifications for the monitor and the individual Discord, Telegram or app push channel, then save.",
                     },
                     {
                         title: "Test Discord independently",
@@ -547,6 +584,10 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
                     {
                         title: "Check Telegram's connection",
                         detail: "Confirm that Dashboard settings shows a connected chat. Reconnect with a new command if needed, then enable Telegram on the monitor.",
+                    },
+                    {
+                        title: "Check app push on your device",
+                        detail: "In Dashboard settings under App push, make sure this device is listed and send a test. On iPhone, push only works in the Vintrack app on your Home Screen, not in a Safari tab.",
                     },
                     {
                         title: "Review timing and duplicate handling",
