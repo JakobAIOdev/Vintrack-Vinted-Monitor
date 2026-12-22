@@ -76,6 +76,12 @@ var sellerCache = &sellerInfoCache{
 }
 
 func sellerCacheKey(domain string, userID int64) string {
+	return fmt.Sprintf("%s:%d", cache.SellerScope(domain), userID)
+}
+
+// sellerFailureKey stays per marketplace: a rejected request says something
+// about that regional host, not about the seller elsewhere.
+func sellerFailureKey(domain string, userID int64) string {
 	return fmt.Sprintf("%s:%d", strings.ToLower(strings.TrimSpace(domain)), userID)
 }
 
@@ -318,7 +324,7 @@ func (c *sellerNegativeCacheStore) Get(domain string, userID int64, ttl time.Dur
 	if ttl <= 0 {
 		return sellerNegativeCacheEntry{}, false
 	}
-	key := sellerCacheKey(domain, userID)
+	key := sellerFailureKey(domain, userID)
 	c.mu.Lock()
 	entry, ok := c.entries[key]
 	if ok && time.Since(entry.fetchedAt) > ttl {
@@ -333,7 +339,7 @@ func (c *sellerNegativeCacheStore) Get(domain string, userID int64, ttl time.Dur
 }
 
 func (c *sellerNegativeCacheStore) Set(domain string, userID int64, err error, kind sellerFetchFailureKind) {
-	key := sellerCacheKey(domain, userID)
+	key := sellerFailureKey(domain, userID)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.counter++
@@ -402,6 +408,11 @@ type SellerEnricher struct {
 	cacheTTL        time.Duration
 	staleTTL        time.Duration
 	hedgeDelay      time.Duration
+	hedgeBudget     *hedgeBudget
+	cacheWrites     chan struct{}
+	prewarmMu       sync.Mutex
+	prewarming      bool
+	prewarmedAt     time.Time
 	negativeTTL     time.Duration
 	remoteFetch     func(context.Context, int64) (SellerInfo, error)
 }
@@ -459,12 +470,14 @@ func NewSellerEnricher(pm *proxy.Manager, db *database.Store, domain string, poo
 	}
 	pool := NewClientPoolWithTimeout(pm, domain, poolSize, trafficRecorder, requestTimeout)
 	pool.SetMaxInFlightPerClient(1)
+	pool.PreferWarmClients()
 	s := &SellerEnricher{
 		pool: pool, pm: pm, db: db, domain: domain, trafficRecorder: trafficRecorder,
 		cacheTTL:    cacheTTL,
 		staleTTL:    staleTTL,
 		hedgeDelay:  hedgeDelay,
 		negativeTTL: negativeCacheTTLFromEnv(),
+		cacheWrites: make(chan struct{}, sellerCacheWriteSlots),
 	}
 	return s
 }
@@ -553,6 +566,7 @@ func (s *SellerEnricher) fetchSellerInfo(ctx context.Context, userID int64, allo
 		return SellerInfo{Region: "NaN"}, entry.err
 	}
 
+	s.Prewarm()
 	var info SellerInfo
 	var err error
 	if s.remoteFetch != nil {
@@ -565,15 +579,7 @@ func (s *SellerEnricher) fetchSellerInfo(ctx context.Context, userID int64, allo
 	if info.Region != "" && info.Region != "NaN" {
 		fetchedAt := time.Now()
 		sellerCache.Set(s.domain, userID, info, fetchedAt)
-		if s.db != nil {
-			cacheCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-			_, cacheTTL := s.cacheTTLs()
-			cacheErr := s.db.SetSellerInfoCache(cacheCtx, s.domain, userID, sellerInfoToCache(info, fetchedAt), cacheTTL)
-			cancel()
-			if cacheErr != nil {
-				log.Printf("[seller-enrich] user=%d full cache write failed: %v", userID, cacheErr)
-			}
-		}
+		s.persistSellerInfo(userID, info, fetchedAt)
 	} else if err != nil {
 		// Timeouts and cancellations reflect the caller's own remaining budget
 		// (e.g. a strict retry racing the alert deadline), not a durable fact
@@ -585,6 +591,32 @@ func (s *SellerEnricher) fetchSellerInfo(ctx context.Context, userID int64, allo
 	}
 
 	return info, err
+}
+
+// persistSellerInfo writes the shared cache without holding up the alert that
+// needs the result. When every write slot is busy it falls back to writing
+// inline, which bounds both the goroutines and the database load.
+func (s *SellerEnricher) persistSellerInfo(userID int64, info SellerInfo, fetchedAt time.Time) {
+	if s.db == nil {
+		return
+	}
+	write := func() {
+		cacheCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		defer cancel()
+		_, cacheTTL := s.cacheTTLs()
+		if err := s.db.SetSellerInfoCache(cacheCtx, s.domain, userID, sellerInfoToCache(info, fetchedAt), cacheTTL); err != nil {
+			log.Printf("[seller-enrich] user=%d full cache write failed: %v", userID, err)
+		}
+	}
+	select {
+	case s.cacheWrites <- struct{}{}:
+		go func() {
+			defer func() { <-s.cacheWrites }()
+			write()
+		}()
+	default:
+		write()
+	}
 }
 
 func (s *SellerEnricher) fetchSingle(ctx context.Context, userID int64) (SellerInfo, error) {
@@ -644,7 +676,16 @@ func (s *SellerEnricher) startSellerFetch(ctx context.Context, userID int64, exc
 		return nil, false
 	}
 	go func() {
+		// Warm separately so the pool scores the exit by its request latency,
+		// not by the one-time session setup.
 		started := time.Now()
+		if err := client.EnsureWarmContext(ctx, s.domain); err != nil {
+			logSellerEnrichmentFailure("warmup", userID, "domain=%s via=%s error=%v", s.domain, client.ProxyLabel(), err)
+			s.pool.Report(client, 0, time.Since(started), err)
+			results <- sellerFetchResult{err: &sellerFetchError{kind: classifyHTTPStatus(0), err: err}}
+			return
+		}
+		started = time.Now()
 		info, status, err := s.fetchFromAPI(ctx, client, userID)
 		s.pool.Report(client, status, time.Since(started), err)
 		results <- sellerFetchResult{info: info, status: status, err: err}
@@ -661,12 +702,22 @@ func (s *SellerEnricher) fetchHedged(ctx context.Context, userID int64) (SellerI
 		}
 		return SellerInfo{Region: "NaN"}, &sellerFetchError{kind: failureNoClient, err: errors.New("no healthy seller client available")}
 	}
+	s.hedgeBudget.deposit()
 	timer := time.NewTimer(s.hedgeDelay)
 	defer timer.Stop()
 	requests := 1
 	completed := 0
 	hedged := false
 	var lastErr error
+	hedge := func() {
+		hedged = true
+		if !s.hedgeBudget.take() {
+			return
+		}
+		if _, started := s.startSellerFetch(ctx, userID, map[*Client]bool{primary: true}, results, false); started {
+			requests++
+		}
+	}
 	for completed < requests || (!hedged && requests == 1) {
 		select {
 		case result := <-results:
@@ -675,20 +726,16 @@ func (s *SellerEnricher) fetchHedged(ctx context.Context, userID int64) (SellerI
 				return result.info, nil
 			}
 			lastErr = result.err
+			if classifySellerFetchError(result.err) == failureNoRegion {
+				// Vinted answered; another exit would return the same profile.
+				return SellerInfo{Region: "NaN"}, result.err
+			}
 			if !hedged {
-				_, started := s.startSellerFetch(ctx, userID, map[*Client]bool{primary: true}, results, false)
-				hedged = true
-				if started {
-					requests++
-				}
+				hedge()
 			}
 		case <-timer.C:
 			if !hedged {
-				_, started := s.startSellerFetch(ctx, userID, map[*Client]bool{primary: true}, results, false)
-				hedged = true
-				if started {
-					requests++
-				}
+				hedge()
 			}
 		case <-ctx.Done():
 			return SellerInfo{Region: "NaN"}, ctx.Err()

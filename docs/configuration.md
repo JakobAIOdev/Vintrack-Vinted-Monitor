@@ -419,6 +419,18 @@ Deployment-bound worker settings (discovery, enrichment and latency switches are
 | `CATALOG_HEDGE_DELAY_MS` | `250` | Delay before a secondary attempt |
 | `FREE_PROXY_CATALOG_HEDGE_DELAY_MS` | `900` | Less aggressive hedge delay for public proxies |
 | `CATALOG_MAX_ATTEMPTS` | `5` | Bounded request attempts |
+| `CATALOG_VARIANTS` | `24` | Equivalent spellings used per search (`1`–`24`); `1` turns this off |
+
+Vinted stores the result of a search for about two minutes, so repeating the
+same request does not show new listings sooner. The worker therefore takes turns
+between equivalent spellings of a search, for example with a maximum price of
+150.01 instead of 150, and removes listings above the configured price itself.
+Each spelling has its own stored result, which shortens the wait to about
+5 seconds with 24 spellings and 16 seconds with eight. More spellings make Vinted
+compute more results, so lower the value if requests are refused. After a `403`
+or `429` a monitor uses at most eight spellings for 15 minutes. Once the current
+spelling was fetched, the worker repeats it at most every five seconds, even if
+a monitor has a shorter interval. A longer monitor interval is kept as it is.
 
 Server and custom-proxy monitors auto-stop only when both the error-count and
 failure-duration limits are reached. A successful catalog check resets the

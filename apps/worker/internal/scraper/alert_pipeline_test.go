@@ -116,9 +116,9 @@ func TestSellerHedgeAllowedOnlyForForegroundJobs(t *testing.T) {
 		want bool
 	}{
 		{name: "ordinary foreground", job: enrichmentJob{}, want: true},
-		{name: "free foreground", job: enrichmentJob{proxySource: "free"}, want: false},
+		{name: "free foreground", job: enrichmentJob{proxySource: "free"}, want: true},
 		{name: "strict foreground retry", job: enrichmentJob{strictAttempt: 1}, want: true},
-		{name: "free strict retry", job: enrichmentJob{proxySource: "free", strictAttempt: 1}, want: false},
+		{name: "free strict retry", job: enrichmentJob{proxySource: "free", strictAttempt: 1}, want: true},
 		{name: "background retry", job: enrichmentJob{backgroundOnly: true}, want: false},
 		{name: "stale refresh", job: enrichmentJob{backgroundOnly: true, refreshOnly: true}, want: false},
 	}
