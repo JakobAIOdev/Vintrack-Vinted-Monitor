@@ -729,6 +729,13 @@ func (c *Client) do(req *http.Request) (*http.Response, error) {
 	return c.HttpClient.Do(req)
 }
 
+// IsWarm reports whether the client already holds an anonymous session.
+func (c *Client) IsWarm(domain string) bool {
+	c.warmedMu.Lock()
+	defer c.warmedMu.Unlock()
+	return c.warmed[domain]
+}
+
 func (c *Client) CatalogReady(domain string) bool {
 	c.warmedMu.Lock()
 	defer c.warmedMu.Unlock()

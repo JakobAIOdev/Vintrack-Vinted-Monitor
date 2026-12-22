@@ -47,12 +47,18 @@ func TestConfigureFreeSellerClientPoolBoundsPerProxyLoad(t *testing.T) {
 	}
 }
 
-func TestSellerInfoCache_IsolatedByDomainAndExpires(t *testing.T) {
+func TestSellerInfoCache_SharesEUDirectoryAndExpires(t *testing.T) {
 	cache := &sellerInfoCache{cache: make(map[string]sellerCacheEntry, 4)}
 	cache.Set("www.vinted.de", 7, SellerInfo{Region: "🇩🇪 DE"}, time.Now())
-	cache.Set("www.vinted.fr", 7, SellerInfo{Region: "🇫🇷 FR"}, time.Now())
-	if got, _ := cache.Get("www.vinted.de", 7, time.Minute); got.Region != "🇩🇪 DE" {
-		t.Fatalf("DE cache leaked across domains: %#v", got)
+	cache.Set("www.vinted.co.uk", 7, SellerInfo{Region: "🇬🇧 UK"}, time.Now())
+	if got, _ := cache.Get("www.vinted.fr", 7, time.Minute); got.Region != "🇩🇪 DE" {
+		t.Fatalf("FR did not reuse the DE profile: %#v", got)
+	}
+	if got, _ := cache.Get("www.vinted.co.uk", 7, time.Minute); got.Region != "🇬🇧 UK" {
+		t.Fatalf("UK cache is not isolated: %#v", got)
+	}
+	if _, ok := cache.Get("www.vinted.com", 7, time.Minute); ok {
+		t.Fatal("US lookup used another directory's seller")
 	}
 	cache.Set("www.vinted.de", 8, SellerInfo{Region: "old"}, time.Now().Add(-time.Hour))
 	if _, ok := cache.Get("www.vinted.de", 8, time.Minute); ok {

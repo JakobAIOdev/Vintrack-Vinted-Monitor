@@ -256,6 +256,8 @@ func (e *Engine) GetOrCreateEnricher(pm *proxy.Manager, domain string, proxyKey 
 		// empty must not keep a direct client.
 		s.pool.RequireProxy()
 		s.pool.sharedAdmission = &e.freeProxyAdmission
+		s.hedgeDelay = max(s.hedgeDelay, freeSellerHedgeDelay)
+		s.hedgeBudget = newHedgeBudget(freeSellerHedgeRatio, freeSellerHedgeBurst)
 	}
 	configureSellerClientPool(s.pool, proxyLabel)
 	s.configureCacheTTLs(e.workerPolicySnapshot())
@@ -565,6 +567,7 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 	var enricher *SellerEnricher
 	if e.fetcher.RequiresNetwork() && (e.workerPolicySnapshot().EnrichSellerInfo || requiresSellerEnrichment(m)) {
 		enricher = e.GetOrCreateEnricher(pm, domain, proxyKey, trafficRecorder, proxySource)
+		enricher.Prewarm()
 	}
 
 	monitorQueries := parseMonitorQueries(m.Query)

@@ -74,6 +74,7 @@ type ClientPool struct {
 	maxRequestsPerSecond float64
 	sharedAdmission      *sharedProxyAdmission
 	quarantineAfter      int
+	preferWarm           bool
 	now                  func() time.Time
 	lastNoReplacementLog time.Time
 }
@@ -190,7 +191,10 @@ func (p *ClientPool) AcquireExcluding(excluded map[*Client]bool) *Client {
 		}
 		latency := state.ewmaLatencyMS
 		if latency <= 0 {
-			latency = 750
+			latency = defaultClientLatencyMS
+		}
+		if p.preferWarm && !state.client.IsWarm(p.domain) {
+			latency += sellerColdStartPenaltyMS
 		}
 		score := latency + float64(state.failures*500) + float64(state.inFlight*1000)
 		if best == nil || score < bestScore {
@@ -302,6 +306,9 @@ func (p *ClientPool) Report(client *Client, status int, latency time.Duration, e
 		return
 	}
 
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		p.noteAbandonedLocked(state, latency)
+	}
 	if errors.Is(err, context.Canceled) {
 		p.mu.Unlock()
 		return
