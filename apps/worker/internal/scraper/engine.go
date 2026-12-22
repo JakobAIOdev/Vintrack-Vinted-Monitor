@@ -573,9 +573,24 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 	}
 	queryURLs := make([]string, len(monitorQueries))
 	queryKeys := make([]string, len(monitorQueries))
+	allVariants := make([]catalogVariants, len(monitorQueries))
+	reducedVariants := make([]catalogVariants, len(monitorQueries))
+	fetchedSlots := make([]int64, len(monitorQueries))
+	variantLimit := 1
+	if e.fetcher.RequiresNetwork() {
+		variantLimit = configuredCatalogVariants()
+	}
 	for index, query := range monitorQueries {
 		queryURLs[index] = BuildVintedURLForQuery(m, query)
 		queryKeys[index] = catalogBaselineKey(queryURLs[index])
+		allVariants[index] = newCatalogVariants(queryURLs[index], variantLimit)
+		reducedVariants[index] = newCatalogVariants(queryURLs[index], min(variantLimit, catalogVariantsReduced))
+	}
+	queryVariants := allVariants
+	variantsReducedUntil := time.Time{}
+	nextCheckInterval := func(cycleStart time.Time) time.Duration {
+		now := time.Now()
+		return catalogCheckInterval(monitorQueryInterval(m, now), queryVariants, fetchedSlots, cycleStart, now)
 	}
 	interval := monitorQueryInterval(m, time.Now())
 	maxConsecutiveErrors := getEnvInt("MAX_CONSECUTIVE_ERRORS", 20)
@@ -593,7 +608,7 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 	proxyRecoverySuccesses := 0
 	proxyRecoveryStartedAt := time.Time{}
 
-	log.Printf("[%d] started | name=%q | queries=%d | delay=%s | hedge=%dms | url=%s", m.ID, m.Name, len(monitorQueries), interval, getEnvInt("CATALOG_HEDGE_DELAY_MS", 250), queryURLs[0])
+	log.Printf("[%d] started | name=%q | queries=%d | variants=%d | delay=%s | hedge=%dms | url=%s", m.ID, m.Name, len(monitorQueries), len(queryVariants[0].urls), interval, getEnvInt("CATALOG_HEDGE_DELAY_MS", 250), queryURLs[0])
 	runtimeState := "starting"
 	stateSince := time.Now().UTC()
 	lastSuccessAt := time.Time{}
@@ -750,7 +765,11 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 		}
 
 		queryIndex, _ := monitorQueryForCheck(monitorQueries, nextCheck)
-		apiURL := queryURLs[queryIndex]
+		queryVariants = allVariants
+		if time.Now().Before(variantsReducedUntil) {
+			queryVariants = reducedVariants
+		}
+		apiURL, variantSlot, _ := queryVariants[queryIndex].at(time.Now())
 		if proxySource == "free" {
 			pool.Reconcile(e.freePoolSize)
 		}
@@ -801,6 +820,12 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 			admittedPrimary,
 		)
 		cancelFetch()
+		if catalogRefused(result.attempts) && len(allVariants[queryIndex].urls) > catalogVariantsReduced {
+			if !time.Now().Before(variantsReducedUntil) {
+				log.Printf("[%d] Vinted refused a request, using at most %d spellings for %s", m.ID, catalogVariantsReduced, catalogVariantsReducedPause)
+			}
+			variantsReducedUntil = time.Now().Add(catalogVariantsReducedPause)
+		}
 		if pacer != nil {
 			if len(result.attempts) == 0 {
 				pacer.recordResult(result.status, result.err == nil && result.status == 200, pool.Size())
@@ -940,6 +965,7 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 			continue
 		}
 
+		fetchedSlots[queryIndex] = variantSlot
 		consecutiveErrors = 0
 		failingSince = time.Time{}
 		lastSuccessAt = time.Now().UTC()
@@ -968,6 +994,7 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 			reportHealth("", "", "", time.Time{}, "")
 		}
 
+		result.items = withinMaximumPrice(result.items, m.PriceMax)
 		items, titleBlockedCount := filterTitleOnlyItems(result.items, m.Query, m.TitleOnly)
 		if titleBlockedCount > 0 && (checks <= 3 || checks%100 == 0) {
 			log.Printf("[%d] skipped %d items because their titles did not match the query", m.ID, titleBlockedCount)
@@ -1007,7 +1034,7 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 					DurationMS: int(time.Since(cycleStart).Milliseconds()), ItemCount: len(items),
 					ProxySource: proxySource, FetchSource: "canonical", Region: m.Region,
 				})
-				sleepMonitorCycle(ctx, cycleStart, monitorQueryInterval(m, time.Now()))
+				sleepMonitorCycle(ctx, cycleStart, nextCheckInterval(cycleStart))
 				continue
 			}
 			// A storage retry may have fetched newer results in the meantime.
@@ -1024,12 +1051,18 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 				DurationMS: int(time.Since(cycleStart).Milliseconds()), ProxySource: proxySource,
 				FetchSource: "canonical", Region: m.Region,
 			})
-			sleepMonitorCycle(ctx, cycleStart, monitorQueryInterval(m, time.Now()))
+			sleepMonitorCycle(ctx, cycleStart, nextCheckInterval(cycleStart))
 			continue
 		}
 
 		now := time.Now()
 		newItems := make([]model.VintedItem, 0)
+		// Decide before the listings below are marked as seen. A resume scan
+		// stays on one page so a restart cannot alert about older listings.
+		backfillURL, needsBackfill := "", false
+		if !resumeQueries[queryIndex] && !limited {
+			backfillURL, needsBackfill = catalogBackfillURL(apiURL, result.items, localSeen)
+		}
 		if resumeQueries[queryIndex] {
 			// Catch up above the original durable boundary, even when Redis's
 			// muted baseline buckets have expired or Redis is unavailable.
@@ -1071,19 +1104,16 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 			}
 		}
 
-		alertItems, antiBlockedCount := filterAntiKeywordItems(newItems, m.AntiKeywords)
-		alertItems, sellerBlockedCount := filterBannedSellerItems(alertItems, m.BannedSellerIDs)
-		if antiBlockedCount > 0 {
-			log.Printf("[%d] skipped %d new items due to anti keywords", m.ID, antiBlockedCount)
-		}
-		if sellerBlockedCount > 0 {
-			log.Printf("[%d] skipped %d new items due to seller bans", m.ID, sellerBlockedCount)
-		}
-
-		delivered := 0
-		for _, item := range alertItems {
-			if e.handleDetectedItem(ctx, m, item, "canonical", proxySource, enricher) {
-				delivered++
+		delivered := e.deliverNewItems(ctx, m, newItems, proxySource, enricher)
+		if needsBackfill {
+			// The first page is already delivered, so this never delays it.
+			larger := e.fetchCatalogBackfill(ctx, pool, pacer, backfillURL, domain, timeoutDuration, proxySource)
+			larger = withinMaximumPrice(larger, m.PriceMax)
+			larger, _ = filterTitleOnlyItems(larger, m.Query, m.TitleOnly)
+			missed := unseenCatalogItems(larger, localSeen, queryBaselines[queryIndex], now)
+			if len(missed) > 0 {
+				log.Printf("[%d] full page, larger page added %d items", m.ID, len(missed))
+				delivered += e.deliverNewItems(ctx, m, missed, proxySource, enricher)
 			}
 		}
 		if delivered > 0 {
@@ -1095,8 +1125,45 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 			DurationMS: int(time.Since(cycleStart).Milliseconds()), ItemCount: len(items),
 			NewItemCount: delivered, ProxySource: proxySource, FetchSource: "canonical", Region: m.Region,
 		})
-		sleepMonitorCycle(ctx, cycleStart, monitorQueryInterval(m, time.Now()))
+		sleepMonitorCycle(ctx, cycleStart, nextCheckInterval(cycleStart))
 	}
+}
+
+// deliverNewItems applies the monitor's local exclusions and hands the
+// remaining listings to detection. It returns how many were claimed.
+func (e *Engine) deliverNewItems(ctx context.Context, m model.Monitor, newItems []model.VintedItem, proxySource string, enricher *SellerEnricher) int {
+	alertItems, antiBlockedCount := filterAntiKeywordItems(newItems, m.AntiKeywords)
+	alertItems, sellerBlockedCount := filterBannedSellerItems(alertItems, m.BannedSellerIDs)
+	if antiBlockedCount > 0 {
+		log.Printf("[%d] skipped %d new items due to anti keywords", m.ID, antiBlockedCount)
+	}
+	if sellerBlockedCount > 0 {
+		log.Printf("[%d] skipped %d new items due to seller bans", m.ID, sellerBlockedCount)
+	}
+	delivered := 0
+	for _, item := range alertItems {
+		if e.handleDetectedItem(ctx, m, item, "canonical", proxySource, enricher) {
+			delivered++
+		}
+	}
+	return delivered
+}
+
+// fetchCatalogBackfill makes one attempt at a larger page. A failure is not a
+// failed check: the first page succeeded, and the next slot tries again.
+func (e *Engine) fetchCatalogBackfill(ctx context.Context, pool *ClientPool, pacer *freeProxyRegionPacer, catalogURL string, domain string, timeout time.Duration, proxySource string) []model.VintedItem {
+	fetchCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	result := e.fetchCatalogHedgedWithPrimary(fetchCtx, pool, catalogURL, domain, catalogHedgeDelayForProxySource(proxySource), false, nil)
+	if pacer != nil {
+		for _, attempt := range result.attempts {
+			pacer.recordResult(attempt.status, attempt.err == nil && attempt.status == 200, pool.Size())
+		}
+	}
+	if result.err != nil || result.status != 200 {
+		return nil
+	}
+	return result.items
 }
 
 func shouldAutoStopMonitor(proxySource string, consecutiveErrors int, maximum int, failingFor time.Duration, minFailing time.Duration) bool {
