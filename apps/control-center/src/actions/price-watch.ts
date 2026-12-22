@@ -22,6 +22,7 @@ export type PriceWatchSettingsInput = {
     discordWebhook: string;
     webhookActive: boolean;
     telegramActive: boolean;
+    pushActive: boolean;
     pollIntervalSeconds: number;
     proxyGroupId: number | null;
 };
@@ -80,10 +81,20 @@ async function normalizeSettings(
             };
         }
     }
-    if (input.notificationsEnabled && !webhookActive && !input.telegramActive) {
+    const pushActive = input.pushActive !== false;
+    const hasPush =
+        pushActive &&
+        (await db.push_subscriptions.count({ where: { userId } })) > 0;
+    if (
+        input.notificationsEnabled &&
+        !webhookActive &&
+        !input.telegramActive &&
+        !hasPush
+    ) {
         return {
             ok: false as const,
-            message: "Enable Discord or Telegram, or turn notifications off.",
+            message:
+                "Enable Discord, Telegram or app push, or turn notifications off.",
         };
     }
     if (!Number.isInteger(input.pollIntervalSeconds)) {
@@ -105,6 +116,7 @@ async function normalizeSettings(
             discord_webhook: discordWebhook || null,
             webhook_active: webhookActive,
             telegram_active: input.telegramActive,
+            push_active: pushActive,
             poll_interval_seconds: input.pollIntervalSeconds,
         },
     };

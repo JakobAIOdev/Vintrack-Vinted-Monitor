@@ -740,6 +740,8 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 				m.WebhookActive = updated.WebhookActive
 				m.TelegramChatID = updated.TelegramChatID
 				m.TelegramActive = updated.TelegramActive
+				m.PushActive = updated.PushActive
+				m.PushDevices = updated.PushDevices
 				m.NotificationsEnabled = updated.NotificationsEnabled
 				m.DedupeMonitorAlerts = updated.DedupeMonitorAlerts
 				m.MarketSignalsEnabled = updated.MarketSignalsEnabled

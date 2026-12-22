@@ -2,6 +2,7 @@ package model
 
 import (
 	"database/sql"
+	"strings"
 	"time"
 )
 
@@ -59,6 +60,9 @@ type Monitor struct {
 	WebhookActive         bool
 	TelegramChatID        sql.NullString
 	TelegramActive        bool
+	PushActive            bool
+	// PushDevices is true when the member has at least one push subscription.
+	PushDevices           bool
 	NotificationsEnabled  bool
 	DedupeMonitorAlerts   bool
 	// MarketSignalsEnabled is the member's opt-in for market estimates and
@@ -117,6 +121,18 @@ var regionCurrencies = map[string]string{
 	"dk": "DKK", "ro": "RON", "hu": "HUF", "hr": "EUR", "fi": "EUR",
 	"ie": "EUR", "si": "EUR", "ee": "EUR", "lv": "EUR", "gr": "EUR",
 	"us": "USD",
+}
+
+// IsRegionDomain reports whether host is one of the supported Vinted
+// marketplaces, with or without the www prefix.
+func IsRegionDomain(host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	for _, domain := range regionDomains {
+		if host == domain || "www."+host == domain {
+			return true
+		}
+	}
+	return false
 }
 
 func RegionDomain(region string) string {
@@ -288,6 +304,8 @@ type AlertNotificationRequest struct {
 	DedupeUserItem bool
 	DiscordTarget  string
 	TelegramTarget string
+	// PushTarget is the member ID: push fans out to all of the member's devices.
+	PushTarget string
 }
 
 type AlertDelivery struct {

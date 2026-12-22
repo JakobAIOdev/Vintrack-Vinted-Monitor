@@ -935,10 +935,62 @@ test("keeps dashboard settings stable across tabs and defers the seller list", a
             element.clientHeight,
         ]);
     const initial = await size();
-    for (const name of ["Telegram", "Banned sellers", "Alerts"]) {
+    for (const name of ["Telegram", "App push", "Banned sellers", "Alerts"]) {
         await settings.getByRole("tab", { name, exact: true }).click();
         await expect(settings.getByRole("tabpanel", { name })).toBeVisible();
         expect(await size()).toEqual(initial);
     }
     expect(requests).toBe(1);
+});
+
+test("app push settings explain setup and list the member's devices", async ({
+    page,
+}) => {
+    let configured = false;
+    let tests = 0;
+    await page.route("**/api/push/subscription", (route) =>
+        route.fulfill({
+            json: configured
+                ? {
+                      configured: true,
+                      publicKey:
+                          "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+                      devices: [
+                          {
+                              endpoint: "https://web.push.apple.com/e2e-device",
+                              label: "iPhone",
+                              createdAt: "2026-12-20T10:00:00.000Z",
+                          },
+                      ],
+                  }
+                : { configured: false, publicKey: null, devices: [] },
+        }),
+    );
+    await page.route("**/api/push/test", (route) => {
+        tests++;
+        return route.fulfill({ json: { success: true, devices: 1 } });
+    });
+
+    await openMonitors(page);
+    const settings = page.getByRole("dialog", { name: "Dashboard settings" });
+    await page.getByRole("button", { name: "Dashboard settings" }).click();
+    await settings.getByRole("tab", { name: "App push", exact: true }).click();
+    await expect(
+        settings.getByText(
+            "Push notifications are not set up on this Vintrack instance.",
+        ),
+    ).toBeVisible();
+
+    configured = true;
+    await page.keyboard.press("Escape");
+    await page.reload();
+    await page.getByRole("button", { name: "Dashboard settings" }).click();
+    await settings.getByRole("tab", { name: "App push", exact: true }).click();
+    const panel = settings.getByTestId("push-notifications-panel");
+    await expect(
+        panel.getByRole("list", { name: "Devices with push" }),
+    ).toContainText("iPhone");
+    await panel.getByRole("button", { name: "Test" }).click();
+    await expect(page.getByText("Test sent")).toBeVisible();
+    expect(tests).toBe(1);
 });
