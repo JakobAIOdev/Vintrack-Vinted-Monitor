@@ -61,7 +61,7 @@ func TestSaveItemPersistsMarketEstimateAndRiskSignals(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() {
-		_, _ = db.Exec(`UPDATE feature_policies SET enabled = false, free_enabled = true WHERE feature = 'market_signals'`)
+		_, _ = db.Exec(`UPDATE feature_policies SET enabled = false, free_enabled = false WHERE feature = 'market_signals'`)
 	})
 	for _, test := range []struct{ enabled, free, want bool }{
 		{false, true, false},

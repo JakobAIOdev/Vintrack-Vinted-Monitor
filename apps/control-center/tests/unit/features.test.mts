@@ -14,7 +14,11 @@ function policies(
 ) {
     return new Map(
         FEATURE_KEYS.map((feature) => {
-            const base = { ...defaultFeaturePolicy(feature), enabled: true };
+            const base = {
+                ...defaultFeaturePolicy(feature),
+                enabled: true,
+                roles: { free: true, premium: true, admin: true },
+            };
             const override = overrides[feature] ?? {};
             return [
                 feature,
@@ -101,7 +105,12 @@ test("enabled policies allow all fixed roles when dependencies are enabled", () 
     }
 });
 
-test("market prices start disabled for every role", () => {
+test("market prices start disabled with every role off", () => {
+    assert.deepEqual(defaultFeaturePolicy("market_signals").roles, {
+        free: false,
+        premium: false,
+        admin: false,
+    });
     const state = new Map([
         ["market_signals", defaultFeaturePolicy("market_signals")],
     ] as const);
