@@ -223,7 +223,11 @@ export function defaultFeaturePolicy(feature: FeatureKey): FeaturePolicy {
             feature !== "free_proxy_pool" &&
             feature !== "relist_listings" &&
             feature !== "market_signals",
-        roles: { free: true, premium: true, admin: true },
+        // Market signals are opened role by role.
+        roles:
+            feature === "market_signals"
+                ? { free: false, premium: false, admin: false }
+                : { free: true, premium: true, admin: true },
         revision: 0,
         updatedAt: null,
     };
