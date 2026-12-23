@@ -23,6 +23,7 @@ import { StatusPicker } from "@/components/monitors/status-picker";
 import { PlatformPicker } from "@/components/monitors/platform-picker";
 import { AntiKeywordInput } from "@/components/monitors/anti-keyword-input";
 import { SellerQualityFilter } from "@/components/monitors/seller-quality-filter";
+import { DealAlertField } from "@/components/monitors/deal-alert-field";
 import {
     ActiveFilterField,
     formatFilterCount,
@@ -1265,6 +1266,8 @@ export default function NewMonitorPage() {
                                     />
                                 </div>
                             </div>
+
+                            <DealAlertField />
                         </FormSection>
 
                         <FormSection

@@ -49,6 +49,7 @@ type Engine struct {
 	sellerFlightsMu        sync.Mutex
 	sellerFlights          map[string]*sellerFetchFlight
 	sellerRefreshes        sync.Map
+	market                 *marketData
 	notificationPolicies   map[int]notificationPolicy
 	notificationPoliciesMu sync.RWMutex
 	freeProxySuccessSeen   map[string]time.Time
@@ -123,6 +124,7 @@ func NewEngine(db *database.Store, pm *proxy.Manager, freePM *proxy.RegionPools)
 		pools:                  make(map[string]*ClientPool),
 		enrichers:              make(map[string]*SellerEnricher),
 		sellerFlights:          make(map[string]*sellerFetchFlight),
+		market:                 newMarketData(),
 		notificationPolicies:   make(map[int]notificationPolicy),
 		freeProxySuccessSeen:   make(map[string]time.Time),
 		freePacingPolicy:       loadFreeProxyPacingPolicy(db),
@@ -150,8 +152,9 @@ func NewEngine(db *database.Store, pm *proxy.Manager, freePM *proxy.RegionPools)
 	engine.priceWatchSharedMaxRPM.Store(30)
 	engine.priceWatchPersonalRPM.Store(2)
 	engine.startPipelines()
-	engine.jobsWG.Add(1)
+	engine.jobsWG.Add(2)
 	go engine.catalogLatencyHeartbeat()
+	go engine.marketPersistenceWorker()
 	return engine
 }
 
@@ -758,6 +761,9 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 				m.PushDevices = updated.PushDevices
 				m.NotificationsEnabled = updated.NotificationsEnabled
 				m.DedupeMonitorAlerts = updated.DedupeMonitorAlerts
+				m.MarketSignalsEnabled = updated.MarketSignalsEnabled
+				m.MinDealPercent = updated.MinDealPercent
+				m.AlertWithoutEstimate = updated.AlertWithoutEstimate
 				m.AllowedCountries = updated.AllowedCountries
 				m.Status = updated.Status
 				m.ProxyGroupLimitBytes = updated.ProxyGroupLimitBytes
@@ -999,6 +1005,10 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 
 		result.items = withinMaximumPrice(result.items, m.PriceMax)
 		items, titleBlockedCount := filterTitleOnlyItems(result.items, m.Query, m.TitleOnly)
+		// Every page without a price limit feeds the comparable listings,
+		// including the muted baseline, so estimates are ready early.
+		e.observeMarketPage(m, items, time.Now())
+		e.maybeFetchMarketReference(m, monitorQueries[queryIndex], pool, domain, pacer)
 		if titleBlockedCount > 0 && (checks <= 3 || checks%100 == 0) {
 			log.Printf("[%d] skipped %d items because their titles did not match the query", m.ID, titleBlockedCount)
 		}
@@ -1107,7 +1117,7 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 			}
 		}
 
-		delivered := e.deliverNewItems(ctx, m, newItems, proxySource, enricher)
+		delivered := e.deliverNewItems(ctx, m, newItems, proxySource, enricher, pool, domain, pacer)
 		if needsBackfill {
 			// The first page is already delivered, so this never delays it.
 			larger := e.fetchCatalogBackfill(ctx, pool, pacer, backfillURL, domain, timeoutDuration, proxySource)
@@ -1116,7 +1126,7 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 			missed := unseenCatalogItems(larger, localSeen, queryBaselines[queryIndex], now)
 			if len(missed) > 0 {
 				log.Printf("[%d] full page, larger page added %d items", m.ID, len(missed))
-				delivered += e.deliverNewItems(ctx, m, missed, proxySource, enricher)
+				delivered += e.deliverNewItems(ctx, m, missed, proxySource, enricher, pool, domain, pacer)
 			}
 		}
 		if delivered > 0 {
@@ -1134,7 +1144,7 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 
 // deliverNewItems applies the monitor's local exclusions and hands the
 // remaining listings to detection. It returns how many were claimed.
-func (e *Engine) deliverNewItems(ctx context.Context, m model.Monitor, newItems []model.VintedItem, proxySource string, enricher *SellerEnricher) int {
+func (e *Engine) deliverNewItems(ctx context.Context, m model.Monitor, newItems []model.VintedItem, proxySource string, enricher *SellerEnricher, pool *ClientPool, domain string, pacer *freeProxyRegionPacer) int {
 	alertItems, antiBlockedCount := filterAntiKeywordItems(newItems, m.AntiKeywords)
 	alertItems, sellerBlockedCount := filterBannedSellerItems(alertItems, m.BannedSellerIDs)
 	if antiBlockedCount > 0 {
@@ -1146,6 +1156,7 @@ func (e *Engine) deliverNewItems(ctx context.Context, m model.Monitor, newItems 
 	delivered := 0
 	for _, item := range alertItems {
 		if e.handleDetectedItem(ctx, m, item, "canonical", proxySource, enricher) {
+			e.maybeLookupProduct(m, item, proxySource, pool, domain, pacer)
 			delivered++
 		}
 	}
@@ -1250,6 +1261,7 @@ func (e *Engine) handleDetectedItem(ctx context.Context, monitor model.Monitor, 
 		return false
 	}
 	item := e.buildItems(monitor, []model.VintedItem{vintedItem})[0]
+	e.applyListingInsights(&item, monitor, vintedItem)
 	log.Printf("[%d] NEW via %s: %s (%s) [%s]", monitor.ID, source, item.Title, item.Price, item.Size)
 	strictSellerGate := requiresSellerEnrichment(monitor)
 	publishNow, alertAfterEnrich := detectedItemAlertPlan(
@@ -1257,6 +1269,9 @@ func (e *Engine) handleDetectedItem(ctx context.Context, monitor model.Monitor, 
 		strictSellerGate,
 		e.monitorNotificationsEnabled(monitor),
 	)
+	if alertAfterEnrich && !dealAlertAllowed(monitor, item) {
+		alertAfterEnrich = false
+	}
 	e.enqueueItem(enrichmentJob{
 		ctx: ctx, item: item, vintedItem: vintedItem, monitor: monitor, proxySource: proxySource,
 		enricher: enricher, publishUpdate: !strictSellerGate,

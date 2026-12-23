@@ -10,6 +10,7 @@ import {
 import { useMonitorLiveContext } from "@/components/monitors/monitor-live-context";
 import { capFeedItems, DEFAULT_LIVE_FEED_ITEM_CAP } from "@/lib/live-feed";
 import { useMonitorItemStream } from "@/components/monitors/monitor-stream-context";
+import { mergeMarketSignals } from "@/lib/market-signals";
 
 const MONITOR_LIVE_FEED_ITEM_CAP = DEFAULT_LIVE_FEED_ITEM_CAP;
 const MONITOR_FEED_RECONCILE_INTERVAL_MS = 10_000;
@@ -17,11 +18,8 @@ const MONITOR_FEED_RECONCILE_INTERVAL_MS = 10_000;
 export function LiveFeed({ monitorId }: { monitorId: number }) {
     const [items, setItems] = useState<ItemData[]>([]);
     const [loading, setLoading] = useState(true);
-    const {
-        decrementItemCount,
-        ensureItemCountAtLeast,
-        incrementItemCount,
-    } = useMonitorLiveContext();
+    const { decrementItemCount, ensureItemCountAtLeast, incrementItemCount } =
+        useMonitorLiveContext();
     const seenItemIds = useRef<Set<string>>(new Set());
 
     useEffect(() => {
@@ -133,6 +131,7 @@ export function LiveFeed({ monitorId }: { monitorId: number }) {
                         existing.seller_profile_url,
                     total_price: newItem.total_price || existing.total_price,
                     extra_images: newItem.extra_images || existing.extra_images,
+                    ...mergeMarketSignals(existing, newItem),
                 };
                 const updated = [...prev];
                 updated[existingIdx] = merged;

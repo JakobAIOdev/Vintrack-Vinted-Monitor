@@ -7,10 +7,12 @@ import { GuideNavigation } from "@/components/guides/guide-navigation";
 import {
     GUIDE_TOPICS,
     guideHref,
+    visibleGuideArticles,
     type GuidePlacement,
     type GuideTopic,
     type GuideArticle,
 } from "@/lib/guides";
+import type { FeatureAccessResult, FeatureKey } from "@/lib/features";
 
 function GuideScreenshot({
     image,
@@ -135,14 +137,17 @@ export function GuideHeader({
 export function GuideContent({
     topic,
     placement,
+    features,
 }: {
     topic: GuideTopic;
     placement: GuidePlacement;
+    features?: Record<FeatureKey, FeatureAccessResult>;
 }) {
+    const articles = visibleGuideArticles(topic, features);
     const ArticleHeading = placement === "app" ? "h3" : "h2";
     const contents = (
         <ul className="space-y-1">
-            {topic.articles.map((article) => (
+            {articles.map((article) => (
                 <li key={article.id}>
                     <a
                         href={`#${article.id}`}
@@ -182,7 +187,7 @@ export function GuideContent({
                     </div>
                 )}
                 <div className="divide-border divide-y">
-                    {topic.articles.map((article) => (
+                    {articles.map((article) => (
                         <article
                             id={article.id}
                             key={article.id}

@@ -88,6 +88,7 @@ import {
 import { testDiscordWebhook } from "@/actions/monitor";
 import {
     updateDiscordMessageStyle,
+    updateMarketSignals,
     updateMonitorAlertDedupe,
     updateTelegramMessageStyle,
 } from "@/actions/account";
@@ -156,6 +157,7 @@ export type Monitor = {
     allowed_countries: string | null;
     min_seller_rating: number | null;
     min_seller_rating_count: number | null;
+    min_deal_percent: number | null;
     discord_webhook: string | null;
     webhook_active: boolean;
     telegram_active: boolean;
@@ -289,6 +291,9 @@ function getMonitorFilterLabels(
             `Seller ≥ ${monitor.min_seller_rating.toFixed(1)}★ · ${monitor.min_seller_rating_count}+ ratings`,
         );
     }
+    if (monitor.min_deal_percent != null) {
+        labels.push(`Alerts ≥ ${monitor.min_deal_percent}% below market`);
+    }
 
     return Array.from(new Set(labels));
 }
@@ -310,6 +315,8 @@ function getDemoMonitorLabel(monitor: Monitor, now: number) {
 export function DashboardClient({
     initialMonitors,
     initialDedupeMonitorAlerts,
+    marketSignalsAvailable,
+    initialMarketSignalsEnabled,
     initialTelegramMessageStyle,
     initialDiscordMessageStyle,
     quickStartEligible,
@@ -326,6 +333,8 @@ export function DashboardClient({
     initialMonitors: Monitor[];
     userName: string;
     initialDedupeMonitorAlerts: boolean;
+    marketSignalsAvailable: boolean;
+    initialMarketSignalsEnabled: boolean;
     initialTelegramMessageStyle: NotificationMessageStyle;
     initialDiscordMessageStyle: NotificationMessageStyle;
     quickStartEligible: boolean;
@@ -426,6 +435,11 @@ export function DashboardClient({
         null,
     );
     const [isDedupePending, startDedupeTransition] = useTransition();
+    const [marketSignalsEnabled, setMarketSignalsEnabled] = useState(
+        initialMarketSignalsEnabled,
+    );
+    const [isMarketSignalsPending, startMarketSignalsTransition] =
+        useTransition();
     const [isTelegramStylePending, startTelegramStyleTransition] =
         useTransition();
     const [isDiscordStylePending, startDiscordStyleTransition] =
@@ -648,10 +662,12 @@ export function DashboardClient({
 
     const sortedMonitors = useMemo(() => {
         return [...monitors].sort((a, b) => {
-            const statusChangeDifference =
-                new Date(b.status_changed_at).getTime() -
-                new Date(a.status_changed_at).getTime();
-            return statusChangeDifference || b.id - a.id;
+            const activeDifference =
+                Number(b.status === "active") - Number(a.status === "active");
+            const createdDifference =
+                new Date(b.created_at).getTime() -
+                new Date(a.created_at).getTime();
+            return activeDifference || createdDifference || b.id - a.id;
         });
     }, [monitors]);
 
@@ -680,6 +696,11 @@ export function DashboardClient({
             return searchTerms.every((term) => searchable.includes(term));
         });
     }, [sortedMonitors, monitorSearch, monitorScope]);
+    const visibleActiveCount = visibleMonitors.filter(
+        (monitor) => monitor.status === "active",
+    ).length;
+    const showStatusHeadings =
+        visibleActiveCount > 0 && visibleActiveCount < visibleMonitors.length;
     const visibleMonitorIds = useMemo(
         () => new Set(visibleMonitors.map((monitor) => monitor.id)),
         [visibleMonitors],
@@ -995,6 +1016,23 @@ export function DashboardClient({
                 checked
                     ? "Duplicate item alerts are collapsed"
                     : "Monitor alerts are independent again",
+            );
+        });
+    };
+
+    const handleMarketSignalsChange = (checked: boolean) => {
+        setMarketSignalsEnabled(checked);
+        startMarketSignalsTransition(async () => {
+            const result = await updateMarketSignals(checked);
+            if ("error" in result) {
+                setMarketSignalsEnabled(!checked);
+                toast.error(result.error);
+                return;
+            }
+            toast.success(
+                checked
+                    ? "Market price and risk hints are on for new matches"
+                    : "Market price and risk hints are off",
             );
         });
     };
@@ -1624,8 +1662,30 @@ export function DashboardClient({
                 </div>
             ) : (
                 <MonitorHealthProvider enabled={activeCount > 0}>
-                    <div className="grid auto-rows-fr grid-cols-1 gap-4 min-[1380px]:grid-cols-3 md:grid-cols-2">
-                        {visibleMonitors.map((m) => (
+                    <div className="grid grid-cols-1 gap-4 min-[1380px]:grid-cols-3 md:grid-cols-2">
+                        {visibleMonitors.flatMap((m, index) => [
+                            showStatusHeadings &&
+                            (index === 0 || index === visibleActiveCount) ? (
+                                <h2
+                                    key={
+                                        index === 0
+                                            ? "heading-active"
+                                            : "heading-paused"
+                                    }
+                                    data-testid="monitor-status-heading"
+                                    className={`text-foreground col-span-full flex items-center gap-2 text-sm font-semibold ${
+                                        index > 0 ? "mt-4" : ""
+                                    }`}
+                                >
+                                    {index === 0 ? "Active" : "Paused"}
+                                    <span className="text-muted-foreground font-normal tabular-nums">
+                                        {index === 0
+                                            ? visibleActiveCount
+                                            : visibleMonitors.length -
+                                              visibleActiveCount}
+                                    </span>
+                                </h2>
+                            ) : null,
                             <Card
                                 key={m.id}
                                 data-testid="monitor-card"
@@ -2032,8 +2092,8 @@ export function DashboardClient({
                                         </Button>
                                     </div>
                                 </CardContent>
-                            </Card>
-                        ))}
+                            </Card>,
+                        ])}
                     </div>
                 </MonitorHealthProvider>
             )}
@@ -2575,6 +2635,45 @@ export function DashboardClient({
                                     onCheckedChange={handleDedupeChange}
                                 />
                             </div>
+
+                            {marketSignalsAvailable && (
+                                <div className="border-border/80 bg-muted/30 flex items-center justify-between gap-4 rounded-lg border p-3">
+                                    <div className="space-y-0.5">
+                                        <div className="flex items-center gap-2">
+                                            <Label
+                                                htmlFor="market-signals"
+                                                className="text-sm font-medium"
+                                            >
+                                                Market price and risk hints
+                                            </Label>
+                                            <Badge
+                                                variant="outline"
+                                                className="bg-background text-[10px]"
+                                            >
+                                                {marketSignalsEnabled
+                                                    ? "On"
+                                                    : "Off"}
+                                            </Badge>
+                                        </div>
+                                        <p className="text-muted-foreground text-[12px]">
+                                            Compare new matches with similar
+                                            listings and flag ones worth a
+                                            closer look, in the feed and in
+                                            alerts. Risk hints are heuristic,
+                                            not a verdict on authenticity.
+                                        </p>
+                                    </div>
+                                    <Switch
+                                        id="market-signals"
+                                        aria-label="Toggle market price and risk hints"
+                                        checked={marketSignalsEnabled}
+                                        disabled={isMarketSignalsPending}
+                                        onCheckedChange={
+                                            handleMarketSignalsChange
+                                        }
+                                    />
+                                </div>
+                            )}
 
                             <div className="border-border/80 rounded-lg border">
                                 <div className="border-border/80 border-b p-3">

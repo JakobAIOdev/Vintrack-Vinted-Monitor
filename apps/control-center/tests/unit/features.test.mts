@@ -101,6 +101,19 @@ test("enabled policies allow all fixed roles when dependencies are enabled", () 
     }
 });
 
+test("market prices start disabled for every role", () => {
+    const state = new Map([
+        ["market_signals", defaultFeaturePolicy("market_signals")],
+    ] as const);
+    for (const role of USER_ROLES) {
+        assert.deepEqual(resolveFeatureAccess("market_signals", role, state), {
+            allowed: false,
+            feature: "market_signals",
+            reason: "disabled",
+        });
+    }
+});
+
 test("relisting starts disabled and depends on Your Listings", () => {
     assert.equal(defaultFeaturePolicy("relist_listings").enabled, false);
     const state = policies({ your_listings: { enabled: false } });

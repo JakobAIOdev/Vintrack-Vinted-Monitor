@@ -560,3 +560,22 @@ func TestSendRetriesTelegramRateLimit(t *testing.T) {
 		t.Fatalf("expected retry after 429, got %d calls", calls)
 	}
 }
+
+func TestItemTextsShowMarketPriceAndRiskHints(t *testing.T) {
+	item := model.Item{
+		Title: "Nike Dunk", Price: "34.00 EUR", PriceMinor: 3400, Currency: "EUR",
+		MarketEstimate: &model.MarketEstimate{MedianMinor: 5000, P25Minor: 4200, P75Minor: 6000, SampleSize: 24, Confidence: "high"},
+		RiskSignals:    []string{model.RiskSignalFarBelowMarket},
+	}
+	compact := compactItemText(item, "")
+	if !strings.Contains(compact, "📊 Check first: 32% below market (median 50 EUR)") || !strings.Contains(compact, "⚠️ Price far below comparable listings") {
+		t.Fatalf("compact text = %q", compact)
+	}
+	caption := itemCaption(item, "monitor", "server")
+	if !strings.Contains(caption, "📊 Check first: 32% below market · same product usually asks 42 EUR–60 EUR, median 50 EUR") || !strings.Contains(caption, "not a verdict") {
+		t.Fatalf("caption = %q", caption)
+	}
+	if text := compactItemText(model.Item{Title: "Plain"}, ""); strings.Contains(text, "📊") || strings.Contains(text, "⚠️") {
+		t.Fatalf("plain item text = %q", text)
+	}
+}

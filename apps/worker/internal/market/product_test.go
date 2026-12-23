@@ -1,0 +1,184 @@
+package market
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// stock describes count offers of one title around a price in EUR.
+type stock struct {
+	title, brand, size string
+	euros              int64
+	count              int
+}
+
+func indexOf(stocks ...stock) *Index {
+	index, id := NewIndex(), int64(1000)
+	for _, group := range stocks {
+		for number := range group.count {
+			id++
+			index.Add("de", []Listing{{
+				ID: id, SellerID: id, Title: group.title, Brand: group.brand, Size: group.size, Condition: "Sehr gut",
+				PriceMinor: group.euros * int64(94+12*number/group.count), Currency: "EUR", SeenAt: time.Now(),
+			}})
+		}
+	}
+	return index
+}
+
+// TestHardComparisons holds listings that look alike and are not worth the
+// same. Every case was a wrong deal or a missed one at some point.
+func TestHardComparisons(t *testing.T) {
+	const none = 0
+	iphones := []stock{{"iPhone 14 128GB", "Apple", "", 250, 14}, {"Coque iPhone 14", "Apple", "", 5, 14}}
+	console := []stock{{"PS5 Konsole", "PlayStation", "", 350, 14}, {"Sony PlayStation 5 Disc Edition", "Sony", "", 370, 10}}
+	jordans := []stock{
+		{"Air Jordan 1 Low", "Jordan", "42", 90, 14}, {"Air Jordan 4 Retro", "Jordan", "42", 220, 14},
+		{"Air Jordan 1 Low Travis Scott", "Jordan", "42", 900, 3},
+	}
+	perfume := []stock{{"Dior Sauvage Eau de Parfum 100ml", "Dior", "", 90, 14}, {"Dior Sauvage 60 ml", "Dior", "", 60, 14}}
+	for _, tc := range []struct {
+		name   string
+		stocks []stock
+		item   stock
+		median int64 // expected EUR within 15 %, or none for no estimate
+		deal   bool
+	}{
+		{"same phone", iphones, stock{"iPhone 14 128GB", "Apple", "", 180, 1}, 250, true},
+		{"battery health is no battery", iphones, stock{"iPhone 14 128GB Akku 87%", "Apple", "", 180, 1}, 250, true},
+		{"phone with a case", iphones, stock{"iPhone 14 128GB mit Hülle und Ladekabel", "Apple", "", 180, 1}, 250, true},
+		{"original parts", iphones, stock{"iPhone 14 all original parts 128 gb", "Apple", "", 180, 1}, 250, true},
+		{"spare battery", iphones, stock{"Akku für iPhone 14", "Apple", "", 15, 1}, 5, false},
+		{"locked phone", iphones, stock{"iPhone 14 iCloud gesperrt", "Apple", "", 60, 1}, none, false},
+		{"other storage", iphones, stock{"iPhone 14 512GB", "Apple", "", 200, 1}, none, false},
+		{"wanted ad", iphones, stock{"Suche iPhone 14", "Apple", "", 100, 1}, none, false},
+
+		{"same console", console, stock{"Playstation 5", "Sony", "", 260, 1}, 355, true},
+		{"console with games", console, stock{"PS5 Konsole mit 2 Spielen", "PlayStation", "", 260, 1}, 355, true},
+		{"controller", console, stock{"PS5 Controller", "PlayStation", "", 40, 1}, none, false},
+		{"game", console, stock{"PS5 FIFA 23", "PlayStation", "", 20, 1}, none, false},
+
+		{"sneaker", jordans, stock{"Jordan 1 low schwarz", "Jordan", "43", 65, 1}, 90, true},
+		{"limited edition is not the regular one", jordans, stock{"Jordan 1 Low Travis Scott", "Jordan", "42", 450, 1}, none, false},
+		{"same shoe under another brand", jordans, stock{"Nike Air Jordan 4", "Nike", "42", 150, 1}, 220, true},
+		{"copies and originals side by side", []stock{
+			{"Jordan 1 Low Travis Scott Olive", "Nike", "42", 120, 7}, {"Air Jordan 1 Low Travis Scott Olive", "Jordan", "42", 480, 7},
+		}, stock{"Jordan 1 Low Travis Scott Olive", "Nike", "42", 90, 1}, none, false},
+		{"other generation", jordans, stock{"Air Jordan 4", "Jordan", "42", 150, 1}, 220, true},
+		{"other height", jordans, stock{"Air Jordan 1 High", "Jordan", "42", 60, 1}, none, false},
+		{"size in the title", jordans, stock{"Air Jordan 1 Low Gr. 43", "Jordan", "43", 65, 1}, 90, true},
+		{"children's size", jordans, stock{"Air Jordan 1 Low", "Jordan", "28", 40, 1}, none, false},
+		{"with its box", jordans, stock{"Air Jordan 1 Low mit Karton", "Jordan", "42", 65, 1}, 90, true},
+		{"only the box", jordans, stock{"Karton Air Jordan 1 Low", "Jordan", "42", 10, 1}, none, false},
+
+		{"small bottle", perfume, stock{"Dior Sauvage Eau de Parfum 30ml", "Dior", "", 45, 1}, none, false},
+		{"same bottle in ounces", perfume, stock{"Dior Sauvage EDP 3.4 oz", "Dior", "", 70, 1}, 90, true},
+
+		{"leather", []stock{{"Zara Jacke Biker", "Zara", "M", 20, 14}}, stock{"Zara Biker Lederjacke echtes Leder", "Zara", "M", 60, 1}, none, false},
+		{"faux leather", []stock{{"Zara Jacke Biker", "Zara", "M", 20, 14}}, stock{"Zara Biker Jacke Kunstleder", "Zara", "M", 14, 1}, 20, true},
+		{"graded card", []stock{{"Glurak ex 151 Karte", "Pokémon", "", 25, 14}}, stock{"Glurak ex 151 PSA 10", "Pokémon", "", 120, 1}, none, false},
+		{"LEGO without a set number", []stock{{"Lego Star Wars", "LEGO", "", 60, 14}}, stock{"Lego Star Wars", "LEGO", "", 40, 1}, 60, false},
+		{"LEGO set", []stock{{"Lego Star Wars 75192", "LEGO", "", 600, 14}}, stock{"LEGO 75192 Star Wars", "LEGO", "", 450, 1}, 600, true},
+		{"title without a product", []stock{{"Adidas trainers", "adidas", "42", 30, 14}}, stock{"adidas trainers black", "adidas", "42", 18, 1}, 30, false},
+		{"copies set no market price", []stock{{"Louis Vuitton Neverfull Tasche", "Louis Vuitton", "", 90, 20}}, stock{"Louis Vuitton Neverfull Tasche", "Louis Vuitton", "", 60, 1}, none, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			price := tc.item.euros * 100
+			estimate := indexOf(tc.stocks...).Estimate("de", Listing{
+				ID: 1, SellerID: 1, Title: tc.item.title, Brand: tc.item.brand, Size: tc.item.size, Condition: "Sehr gut",
+				PriceMinor: price, Currency: "EUR", SeenAt: time.Now(),
+			}, time.Now())
+			if tc.median == none {
+				if estimate != nil {
+					t.Fatalf("estimate = %+v, want none", estimate)
+				}
+				return
+			}
+			if estimate == nil || estimate.MedianMinor < tc.median*85 || estimate.MedianMinor > tc.median*115 {
+				t.Fatalf("estimate = %+v, want a median near %d EUR", estimate, tc.median)
+			}
+			if got := IsDeal(price, "EUR", estimate); got != tc.deal {
+				t.Fatalf("deal = %v with %+v, want %v", got, estimate, tc.deal)
+			}
+		})
+	}
+}
+
+func TestCategoriesSeparateAndExplainListings(t *testing.T) {
+	const women, men, mensShoes = "1904", "5", "1231"
+	if !categoriesMatch(parseCategories(men), parseCategories(mensShoes)) || !categoriesMatch(nil, parseCategories(men)) {
+		t.Fatal("a parent category and an unknown category must match")
+	}
+	if categoriesMatch(parseCategories(women), parseCategories(mensShoes)) {
+		t.Fatal("women's listings matched men's shoes")
+	}
+	// Found in the consoles category, an odd title is still a console.
+	odd := Listing{Title: "Ps5 von meinem Bruder", Categories: "3025"}
+	if got := extractFeatures(odd).types; got != typeConsole {
+		t.Fatalf("types = %b, want a console", got)
+	}
+	odd.Categories = ""
+	if got := extractFeatures(odd).types; got == typeConsole {
+		t.Fatal("an unexplained title was taken for a console")
+	}
+}
+
+// TestCategoriesMatchTheBundledSnapshots fails when the dashboard's category
+// data changes without categories.txt.
+func TestCategoriesMatchTheBundledSnapshots(t *testing.T) {
+	files, _ := filepath.Glob("../../../control-center/data/vinted-categories/*/groups.json")
+	if len(files) == 0 {
+		t.Skip("category snapshots are not available")
+	}
+	type node struct {
+		ID       int             `json:"id"`
+		Children map[string]node `json:"children"`
+	}
+	want := map[int]int{}
+	var walk func(map[string]node, int)
+	walk = func(nodes map[string]node, parent int) {
+		for _, child := range nodes {
+			want[child.ID] = parent
+			walk(child.Children, child.ID)
+		}
+	}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tree map[string]node
+		if err := json.Unmarshal(data, &tree); err != nil {
+			t.Fatal(err)
+		}
+		walk(tree, 0)
+	}
+	if len(want) != len(categoryParents) {
+		t.Fatalf("categories.txt has %d categories, the snapshots %d", len(categoryParents), len(want))
+	}
+	for id, parent := range want {
+		if got, ok := categoryParents[id]; !ok || got != parent {
+			t.Fatalf("category %d has parent %d, want %d", id, got, parent)
+		}
+	}
+}
+
+func TestFraudProneAndImplausiblyCheap(t *testing.T) {
+	for title, want := range map[string]bool{"Off-White Tee": true, "Prada Tasche": true, "Pradaxa Box": false, "Zara Kleid": false, "Arc'teryx Beta": true} {
+		if got := FraudProne(title, ""); got != want {
+			t.Errorf("FraudProne(%q) = %v, want %v", title, got, want)
+		}
+	}
+	bag := Listing{Title: "Tasche", Brand: "Chanel", PriceMinor: 9000, Currency: "EUR"}
+	wallet := Listing{Title: "Portemonnaie", Brand: "Chanel", PriceMinor: 9000, Currency: "EUR"}
+	if !ImplausiblyCheap(bag) || ImplausiblyCheap(wallet) {
+		t.Error("the floor must apply to bags, not to wallets")
+	}
+	bag.Currency, bag.PriceMinor = "HUF", 9000000 // about 225 EUR
+	if !ImplausiblyCheap(bag) {
+		t.Error("the floor must be converted")
+	}
+}

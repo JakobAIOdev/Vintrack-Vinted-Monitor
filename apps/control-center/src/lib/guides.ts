@@ -1,3 +1,5 @@
+import type { FeatureAccessResult, FeatureKey } from "./features";
+
 export const GUIDE_SLUGS = [
     "quick-start",
     "monitors",
@@ -10,6 +12,8 @@ export type GuideSlug = (typeof GUIDE_SLUGS)[number];
 export type GuidePlacement = "app" | "public";
 export type GuideArticle = {
     id: string;
+    /** Only shown in the app, to members who can use this feature. */
+    feature?: FeatureKey;
     title: string;
     summary: string;
     steps: { title: string; detail: string }[];
@@ -262,6 +266,38 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
                         label: "When a pool is unavailable",
                     },
                 ],
+            },
+            {
+                id: "market-price-and-risk-hints",
+                feature: "market_signals",
+                title: "Read the market price and risk hints",
+                summary:
+                    "New matches can show how their price compares with similar listings and whether something deserves a closer look.",
+                steps: [
+                    {
+                        title: "Switch it on",
+                        detail: "Open Dashboard settings → Alerts and turn on Market price and risk hints. It is off by default. Matches found after you switch it on get the extra information. Switching it off hides it in the dashboard and leaves it out of new alerts; alerts already sent stay unchanged.",
+                    },
+                    {
+                        title: "Compare the price with the market",
+                        detail: "A badge such as 32% below market compares the listing with the median asking price of the same product, adjusted for condition. A green badge marks a deal: at least 20% below the median, cheaper than most of those listings, and without a risk hint. When there are too few listings of exactly this product, a grey badge such as Similar: €20–€40 shows what similar items ask, without a verdict. An amber badge that says check first has a risk hint. Select a badge to see the listings behind it.",
+                    },
+                    {
+                        title: "Know what the estimate is based on",
+                        detail: "The estimate uses current asking prices, not sold prices, which Vinted does not publish. It needs a title that names the product: Asics Gel-Kayano 14 can be compared, Adidas trainers cannot. Most listings therefore have no percentage, especially in the first hours of a new monitor. For rare and limited items, Vintrack occasionally searches for the product through the proxies of your monitor, so the badge can appear a little later than the listing. A price limit in your monitor does not distort the estimate.",
+                    },
+                    {
+                        title: "Focus on deals",
+                        detail: "In the Live Feed, Deals only hides everything without a green badge. To reduce alerts, edit a monitor, open Notifications and turn on Only alert me about good prices. Choose how far below market a listing must be, and whether listings without a market price should still alert you. Unusually cheap listings still alert you, together with their risk hint.",
+                    },
+                    {
+                        title: "Check risk hints before you buy",
+                        detail: "An amber hint appears when the title uses replica terms, when the price is far below the same product or too low for a genuine item of the brand, when a product that is often faked or used for scams is unusually cheap, or when a new seller offers the item well below the market. Such a listing is never shown as a deal. Vintrack does not see the description or check photos. Open the listing, look at the photos and the seller's reviews, and ask for detail photos if you are unsure.",
+                    },
+                ],
+                result: "You can see at a glance which matches are priced below the market and which need a closer look.",
+                note: "Risk hints are heuristic and never a verdict on authenticity. Genuine items can trigger them and counterfeits can appear without any hint. Discord, Telegram and push alerts show the same information.",
+                action: { label: "Open live feed", href: "/feed" },
             },
             {
                 id: "price-watches",
@@ -592,7 +628,13 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
                 ],
                 result: "Sold listings turn into sales with two clicks, and listed items show their views and favourites.",
                 note: "Vintrack only reads your listings, at most every 15 minutes while you use Finance. You can turn this off in Finance settings.",
-                related: [{ topic: "account", article: "link-account", label: "Link your Vinted account" }],
+                related: [
+                    {
+                        topic: "account",
+                        article: "link-account",
+                        label: "Link your Vinted account",
+                    },
+                ],
             },
             {
                 id: "reports-export",
@@ -788,6 +830,16 @@ export const PUBLIC_GUIDE_PATHS = GUIDE_SLUGS.map(
 
 export function getGuideTopic(slug: string) {
     return GUIDE_TOPICS.find((topic) => topic.slug === slug);
+}
+
+/** Articles for a page; public pages pass no features. */
+export function visibleGuideArticles(
+    topic: GuideTopic,
+    features?: Record<FeatureKey, FeatureAccessResult>,
+) {
+    return topic.articles.filter(
+        ({ feature }) => !feature || features?.[feature].allowed,
+    );
 }
 
 export function guideHref(

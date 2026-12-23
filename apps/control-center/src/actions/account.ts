@@ -1,6 +1,7 @@
 "use server";
 
 import { auth } from "@/auth";
+import { isMarketSignalsAvailable } from "@/lib/market-signals.server";
 import { db } from "@/lib/db";
 import { getFeatureAccessForUser } from "@/lib/features.server";
 import type { FeatureKey } from "@/lib/features";
@@ -146,6 +147,25 @@ export async function updateMonitorAlertDedupe(enabled: boolean) {
     revalidatePath("/account");
     revalidatePath("/dashboard");
     return { success: true, dedupe_monitor_alerts: enabled };
+}
+
+export async function updateMarketSignals(enabled: boolean) {
+    const session = await auth();
+    if (!session?.user?.id) {
+        return { error: "Not authenticated" };
+    }
+    if (enabled && !(await isMarketSignalsAvailable(session.user.id))) {
+        return { error: "Market price hints are not available for your role." };
+    }
+
+    await db.user.update({
+        where: { id: session.user.id },
+        data: { market_signals_enabled: enabled },
+    });
+    revalidatePath("/dashboard");
+    revalidatePath("/monitors");
+    revalidatePath("/feed");
+    return { success: true, market_signals_enabled: enabled };
 }
 
 async function updateNotificationMessageStyle(

@@ -27,6 +27,7 @@ import { StatusPicker } from "@/components/monitors/status-picker";
 import { PlatformPicker } from "@/components/monitors/platform-picker";
 import { AntiKeywordInput } from "@/components/monitors/anti-keyword-input";
 import { SellerQualityFilter } from "@/components/monitors/seller-quality-filter";
+import { DealAlertField } from "@/components/monitors/deal-alert-field";
 import {
     ActiveFilterField,
     formatFilterCount,
@@ -118,6 +119,8 @@ type MonitorData = {
     allowed_countries: string | null;
     min_seller_rating: number | null;
     min_seller_rating_count: number | null;
+    min_deal_percent: number | null;
+    alert_without_estimate: boolean;
     discord_webhook: string | null;
     telegram_active: boolean;
     proxy_group_id: number | null;
@@ -1122,6 +1125,14 @@ export default function EditMonitorPage() {
                                     />
                                 </div>
                             </div>
+
+                            <DealAlertField
+                                key={monitor.id}
+                                defaultPercent={monitor.min_deal_percent}
+                                defaultAlertWithoutEstimate={
+                                    monitor.alert_without_estimate
+                                }
+                            />
                         </FormSection>
 
                         <FormSection

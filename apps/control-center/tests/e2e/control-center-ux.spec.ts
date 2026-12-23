@@ -446,6 +446,33 @@ test("filters monitors with the keyboard and restores focus on mobile", async ({
     }
 });
 
+test("lists active monitors before paused ones", async ({ page }) => {
+    await openMonitors(page);
+    const headings = page.getByTestId("monitor-status-heading");
+    await expect(headings).toHaveText([/^Active\s*\d+$/, /^Paused\s*\d+$/]);
+
+    const statuses = await page
+        .getByTestId("monitor-card")
+        .evaluateAll((cards) =>
+            cards.map((card) =>
+                [...card.querySelectorAll("button")].some(
+                    (button) => button.textContent?.trim() === "Resume",
+                )
+                    ? "paused"
+                    : "active",
+            ),
+        );
+    expect(statuses).toContain("active");
+    expect(statuses).toContain("paused");
+    expect(statuses).toEqual([...statuses].sort());
+
+    await page
+        .getByRole("group", { name: "Filter monitors by status" })
+        .getByRole("button", { name: /Active/ })
+        .click();
+    await expect(headings).toHaveCount(0);
+});
+
 test("selects only visible monitors and makes hidden selections explicit", async ({
     page,
 }) => {

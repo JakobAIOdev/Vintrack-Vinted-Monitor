@@ -616,6 +616,10 @@ func (e *Engine) enrichAndPersist(job enrichmentJob) {
 		job.item.SellerRating = info.RatingStars
 		job.item.SellerRatingCount = info.RatingCount
 		job.item.SellerRatingAvailable = info.RatingAvailable
+		// Seller history can add a risk hint the catalog page could not.
+		if job.monitor.MarketSignalsEnabled {
+			applyRiskSignals(&job.item)
+		}
 	}
 
 	strictDataAvailable := (!hasCountryFilter(job.monitor.AllowedCountries) || strings.TrimSpace(job.item.Location) != "") &&

@@ -73,6 +73,7 @@ export default async function DashboardLayout({
         <AccountProvider
             checkoutEnabled={features.checkout_links.allowed}
             financeEnabled={features.finance.allowed}
+            marketSignalsAvailable={features.market_signals.allowed}
         >
             <DashboardShell
                 user={user}

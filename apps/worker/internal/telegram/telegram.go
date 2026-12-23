@@ -501,6 +501,13 @@ func itemCaption(item model.Item, monitorName string, proxySource string) string
 		lines = append(lines, fmt.Sprintf("👤 <a href=\"%s\">%s</a>", escapeAttr(item.SellerURL), escape(label)))
 	}
 
+	if summary := model.MarketSummary(item); summary != "" {
+		lines = append(lines, fmt.Sprintf("📊 %s", escape(summary)))
+	}
+	if risks := model.RiskSummary(item); risks != "" {
+		lines = append(lines, fmt.Sprintf("⚠️ %s <i>(heuristic hints, not a verdict)</i>", escape(risks)))
+	}
+
 	lines = append(lines,
 		"",
 		fmt.Sprintf("📡 <b>%s</b>", escape(monitorName)),
@@ -539,6 +546,12 @@ func compactItemText(item model.Item, monitorName string) string {
 	}
 	if len(sellerDetails) > 0 {
 		lines = append(lines, strings.Join(sellerDetails, " • "))
+	}
+	if market := model.MarketCompact(item); market != "" {
+		lines = append(lines, "📊 "+escape(market))
+	}
+	if risks := model.RiskSummary(item); risks != "" {
+		lines = append(lines, fmt.Sprintf("⚠️ %s", escape(risks)))
 	}
 	if monitorName != "" {
 		lines = append(lines, fmt.Sprintf("📡 <i>%s</i>", escape(monitorName)))
