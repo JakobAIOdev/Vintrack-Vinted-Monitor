@@ -656,10 +656,12 @@ export function DashboardClient({
 
     const sortedMonitors = useMemo(() => {
         return [...monitors].sort((a, b) => {
-            const statusChangeDifference =
-                new Date(b.status_changed_at).getTime() -
-                new Date(a.status_changed_at).getTime();
-            return statusChangeDifference || b.id - a.id;
+            const activeDifference =
+                Number(b.status === "active") - Number(a.status === "active");
+            const createdDifference =
+                new Date(b.created_at).getTime() -
+                new Date(a.created_at).getTime();
+            return activeDifference || createdDifference || b.id - a.id;
         });
     }, [monitors]);
 
@@ -688,6 +690,11 @@ export function DashboardClient({
             return searchTerms.every((term) => searchable.includes(term));
         });
     }, [sortedMonitors, monitorSearch, monitorScope]);
+    const visibleActiveCount = visibleMonitors.filter(
+        (monitor) => monitor.status === "active",
+    ).length;
+    const showStatusHeadings =
+        visibleActiveCount > 0 && visibleActiveCount < visibleMonitors.length;
     const visibleMonitorIds = useMemo(
         () => new Set(visibleMonitors.map((monitor) => monitor.id)),
         [visibleMonitors],
@@ -1649,8 +1656,30 @@ export function DashboardClient({
                 </div>
             ) : (
                 <MonitorHealthProvider enabled={activeCount > 0}>
-                    <div className="grid auto-rows-fr grid-cols-1 gap-4 min-[1380px]:grid-cols-3 md:grid-cols-2">
-                        {visibleMonitors.map((m) => (
+                    <div className="grid grid-cols-1 gap-4 min-[1380px]:grid-cols-3 md:grid-cols-2">
+                        {visibleMonitors.flatMap((m, index) => [
+                            showStatusHeadings &&
+                            (index === 0 || index === visibleActiveCount) ? (
+                                <h2
+                                    key={
+                                        index === 0
+                                            ? "heading-active"
+                                            : "heading-paused"
+                                    }
+                                    data-testid="monitor-status-heading"
+                                    className={`text-foreground col-span-full flex items-center gap-2 text-sm font-semibold ${
+                                        index > 0 ? "mt-4" : ""
+                                    }`}
+                                >
+                                    {index === 0 ? "Active" : "Paused"}
+                                    <span className="text-muted-foreground font-normal tabular-nums">
+                                        {index === 0
+                                            ? visibleActiveCount
+                                            : visibleMonitors.length -
+                                              visibleActiveCount}
+                                    </span>
+                                </h2>
+                            ) : null,
                             <Card
                                 key={m.id}
                                 data-testid="monitor-card"
@@ -2057,8 +2086,8 @@ export function DashboardClient({
                                         </Button>
                                     </div>
                                 </CardContent>
-                            </Card>
-                        ))}
+                            </Card>,
+                        ])}
                     </div>
                 </MonitorHealthProvider>
             )}
