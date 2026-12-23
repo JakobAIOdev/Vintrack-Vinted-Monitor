@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 
+	"vintrack-worker/internal/market"
 	"vintrack-worker/internal/model"
 
 	http "github.com/bogdanfinn/fhttp"
@@ -206,6 +207,14 @@ func normalizeCatalogItems(items []model.VintedItem) {
 
 		separator := strings.LastIndex(item.ItemBox.SecondLine, " · ")
 		if separator < 0 {
+			// Listings without a size, such as phones, games or graphics
+			// cards, only carry their condition on this line.
+			line := strings.TrimSpace(item.ItemBox.SecondLine)
+			if item.Condition == "" && market.ParseCondition(line) != market.ConditionUnknown {
+				item.Condition = line
+			} else if item.SizeTitle == "" {
+				item.SizeTitle = line
+			}
 			continue
 		}
 		if item.SizeTitle == "" {

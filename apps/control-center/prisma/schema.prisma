@@ -293,6 +293,8 @@ model monitors {
   allowed_countries        String?   @db.VarChar(500)
   min_seller_rating        Float?
   min_seller_rating_count  Int?
+  min_deal_percent         Int?
+  alert_without_estimate   Boolean  @default(true)
   status                   String?   @default("active") @db.VarChar(50)
   created_at               DateTime? @default(now()) @db.Timestamp(6)
   demo_expires_at          DateTime? @db.Timestamp(6)
@@ -1047,13 +1049,34 @@ model items {
   market_p25_minor    BigInt?
   market_p75_minor    BigInt?
   market_sample_size  Int?
-  market_scope        String?   @db.VarChar(10)
+  market_confidence   String?   @db.VarChar(10)
+  market_deal         Boolean   @default(false)
+  market_comparables  Json?
   risk_signals        String[]  @default([])
   monitors           monitors  @relation(fields: [monitor_id], references: [id], onDelete: Cascade)
 
   @@id([id, monitor_id])
   @@index([monitor_id, found_at])
   @@index([seller_id])
+}
+
+// Recent public asking prices, written and pruned by the worker.
+model market_listings {
+  region      String   @db.VarChar(5)
+  item_id     BigInt
+  seller_id   BigInt   @default(0)
+  title       String
+  brand       String   @default("")
+  size        String   @default("")
+  condition   String   @default("")
+  price_minor BigInt
+  url         String
+  image_url   String   @default("")
+  seen_at     DateTime @db.Timestamp(6)
+  categories  String   @default("")
+
+  @@id([region, item_id])
+  @@index([region, seen_at(sort: Desc)])
 }
 
 model seller_bans {

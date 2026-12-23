@@ -407,7 +407,7 @@ func TestItemWebhookShowsMarketPriceAndRiskHints(t *testing.T) {
 	item := model.Item{
 		ID: 42, MonitorID: 7, Title: "Nike Dunk Low", Price: "34.00 EUR", URL: "https://www.vinted.de/items/42",
 		PriceMinor: 3400, Currency: "EUR",
-		MarketEstimate: &model.MarketEstimate{MedianMinor: 5000, P25Minor: 4200, P75Minor: 6000, SampleSize: 24, Scope: model.MarketScopeSimilar},
+		MarketEstimate: &model.MarketEstimate{MedianMinor: 5000, P25Minor: 4200, P75Minor: 6000, SampleSize: 24, Confidence: "high"},
 		RiskSignals:    []string{model.RiskSignalReplicaKeywords},
 	}
 	fieldValues := func(payload map[string]interface{}) map[string]string {
@@ -429,7 +429,7 @@ func TestItemWebhookShowsMarketPriceAndRiskHints(t *testing.T) {
 	}
 
 	compact := fieldValues(buildItemWebhookPayload(item, "Dunks", "server", model.NotificationMessageStyleCompact))
-	if compact["Market"] != "32% below market (median 50.00 EUR)" {
+	if compact["Market"] != "Check first: 32% below market (median 50 EUR)" {
 		t.Fatalf("compact market field = %q", compact["Market"])
 	}
 	if compact["Risk hints"] != model.RiskSummary(item) {

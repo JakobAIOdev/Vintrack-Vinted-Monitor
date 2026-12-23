@@ -147,6 +147,7 @@ export default async function MonitorsPage() {
             allowed_countries: m.allowed_countries ?? null,
             min_seller_rating: m.min_seller_rating ?? null,
             min_seller_rating_count: m.min_seller_rating_count ?? null,
+            min_deal_percent: m.min_deal_percent ?? null,
             discord_webhook: m.discord_webhook ?? null,
             webhook_active: m.webhook_active ?? true,
             telegram_active: m.telegram_active ?? false,
@@ -256,8 +257,8 @@ export default async function MonitorsPage() {
 
     const showRewardAnnouncement = Boolean(
         githubRewards.policy.announcementEnabled &&
-            !githubRewards.prompt &&
-            !announcementRecord?.shown_at,
+        !githubRewards.prompt &&
+        !announcementRecord?.shown_at,
     );
 
     const pushDeviceCount = await db.push_subscriptions.count({

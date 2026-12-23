@@ -2974,12 +2974,12 @@ func (s *Store) SyncFreeProxyRegionMilestoneContext(ctx context.Context, region 
 }
 
 // saveItemSQL upserts a detected item. A later save of the same item (after
-// seller enrichment) fills in what the first one lacked and replaces the risk
-// hints, which can change once the seller's history is known.
+// seller enrichment or a product lookup, in either order) fills in what the
+// first one lacked. Risk hints add up, and any of them rules out a deal.
 const saveItemSQL = `
 		INSERT INTO items (id, monitor_id, title, brand, price, total_price, size, condition, url, image_url, extra_images, location, rating, seller_id, seller_login, seller_profile_url, found_at,
-			price_minor, currency, market_median_minor, market_p25_minor, market_p75_minor, market_sample_size, market_scope, risk_signals)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
+			price_minor, currency, market_median_minor, market_p25_minor, market_p75_minor, market_sample_size, market_confidence, market_deal, market_comparables, risk_signals)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
 		ON CONFLICT (id, monitor_id) DO UPDATE SET
 			total_price = COALESCE(EXCLUDED.total_price, items.total_price),
 			brand = COALESCE(EXCLUDED.brand, items.brand),
@@ -2994,8 +2994,11 @@ const saveItemSQL = `
 			market_p25_minor = COALESCE(EXCLUDED.market_p25_minor, items.market_p25_minor),
 			market_p75_minor = COALESCE(EXCLUDED.market_p75_minor, items.market_p75_minor),
 			market_sample_size = COALESCE(EXCLUDED.market_sample_size, items.market_sample_size),
-			market_scope = COALESCE(EXCLUDED.market_scope, items.market_scope),
-			risk_signals = EXCLUDED.risk_signals`
+			market_confidence = COALESCE(EXCLUDED.market_confidence, items.market_confidence),
+			market_deal = CASE WHEN EXCLUDED.market_median_minor IS NULL THEN items.market_deal ELSE EXCLUDED.market_deal END
+				AND cardinality(items.risk_signals || EXCLUDED.risk_signals) = 0,
+			market_comparables = COALESCE(EXCLUDED.market_comparables, items.market_comparables),
+			risk_signals = ARRAY(SELECT DISTINCT unnest(items.risk_signals || EXCLUDED.risk_signals) ORDER BY 1)`
 
 func saveItemArgs(item model.Item) []any {
 	if item.Size == "" {
@@ -3004,10 +3007,14 @@ func saveItemArgs(item model.Item) []any {
 	if item.Condition == "" {
 		item.Condition = "N/A"
 	}
-	var medianMinor, p25Minor, p75Minor, sampleSize, scope any
+	var medianMinor, p25Minor, p75Minor, sampleSize, confidence, comparables any
+	deal := false
 	if market := item.MarketEstimate; market != nil {
 		medianMinor, p25Minor, p75Minor = market.MedianMinor, market.P25Minor, market.P75Minor
-		sampleSize, scope = market.SampleSize, market.Scope
+		sampleSize, confidence, deal = market.SampleSize, market.Confidence, market.Deal
+		if encoded, err := json.Marshal(market.Comparables); err == nil && len(market.Comparables) > 0 {
+			comparables = string(encoded)
+		}
 	}
 	riskSignals := item.RiskSignals
 	if riskSignals == nil {
@@ -3016,7 +3023,7 @@ func saveItemArgs(item model.Item) []any {
 	return []any{
 		item.ID, item.MonitorID, item.Title, item.Brand, item.Price, nilIfEmpty(item.TotalPrice), item.Size, item.Condition,
 		item.URL, item.ImageURL, pq.Array(item.ExtraImages), item.Location, item.Rating, nilIfZero(item.SellerID), nilIfEmpty(item.SellerLogin), nilIfEmpty(item.SellerURL), item.FoundAt,
-		nilIfZero(item.PriceMinor), nilIfEmpty(item.Currency), medianMinor, p25Minor, p75Minor, sampleSize, scope, pq.Array(riskSignals),
+		nilIfZero(item.PriceMinor), nilIfEmpty(item.Currency), medianMinor, p25Minor, p75Minor, sampleSize, confidence, deal, comparables, pq.Array(riskSignals),
 	}
 }
 
@@ -3104,7 +3111,7 @@ func nilIfEmpty(v string) interface{} {
 
 func (s *Store) GetActiveMonitors() ([]model.Monitor, error) {
 	rows, err := s.db.Query(`
-		SELECT m.id, m."userId", m.name, m.query, m.title_only, m.anti_keywords, m.query_delay_ms, m.quiet_hours_enabled, m.quiet_hours_start_minute, m.quiet_hours_end_minute, m.quiet_hours_mode, m.quiet_hours_delay_ms, m.quiet_hours_timezone, m.price_min, m.price_max, m.size_id, m.catalog_ids, m.brand_ids, m.color_ids, m.status_ids, m.video_game_platform_ids, m.vinted_extra_params, m.region, m.allowed_countries, m.min_seller_rating, m.min_seller_rating_count, m.status, m.discord_webhook, m.webhook_active, tc.chat_id, m.telegram_active, m.push_active, EXISTS (SELECT 1 FROM push_subscriptions ps WHERE ps."userId" = m."userId"), m.notifications_enabled, u.dedupe_monitor_alerts, u.market_signals_enabled, COALESCE(NULLIF(u.telegram_message_style, ''), 'rich'), COALESCE(NULLIF(u.discord_message_style, ''), 'rich'), m.proxy_group_id, COALESCE(NULLIF(m.proxy_source, ''), CASE WHEN m.proxy_group_id IS NULL THEN 'server' ELSE 'group' END), pg.name, pg.bandwidth_limit_bytes, COALESCE(pg.bandwidth_rx_bytes, 0), COALESCE(pg.bandwidth_tx_bytes, 0), pg.bandwidth_reset_at, pg.proxies
+		SELECT m.id, m."userId", m.name, m.query, m.title_only, m.anti_keywords, m.query_delay_ms, m.quiet_hours_enabled, m.quiet_hours_start_minute, m.quiet_hours_end_minute, m.quiet_hours_mode, m.quiet_hours_delay_ms, m.quiet_hours_timezone, m.price_min, m.price_max, m.size_id, m.catalog_ids, m.brand_ids, m.color_ids, m.status_ids, m.video_game_platform_ids, m.vinted_extra_params, m.region, m.allowed_countries, m.min_seller_rating, m.min_seller_rating_count, m.status, m.discord_webhook, m.webhook_active, tc.chat_id, m.telegram_active, m.push_active, EXISTS (SELECT 1 FROM push_subscriptions ps WHERE ps."userId" = m."userId"), m.notifications_enabled, u.dedupe_monitor_alerts, u.market_signals_enabled, m.min_deal_percent, m.alert_without_estimate, COALESCE(NULLIF(u.telegram_message_style, ''), 'rich'), COALESCE(NULLIF(u.discord_message_style, ''), 'rich'), m.proxy_group_id, COALESCE(NULLIF(m.proxy_source, ''), CASE WHEN m.proxy_group_id IS NULL THEN 'server' ELSE 'group' END), pg.name, pg.bandwidth_limit_bytes, COALESCE(pg.bandwidth_rx_bytes, 0), COALESCE(pg.bandwidth_tx_bytes, 0), pg.bandwidth_reset_at, pg.proxies
 		FROM monitors m
 		JOIN "User" u ON u.id = m."userId"
 		LEFT JOIN proxy_groups pg ON m.proxy_group_id = pg.id
@@ -3118,7 +3125,7 @@ func (s *Store) GetActiveMonitors() ([]model.Monitor, error) {
 	var monitors []model.Monitor
 	for rows.Next() {
 		var m model.Monitor
-		if err := rows.Scan(&m.ID, &m.UserID, &m.Name, &m.Query, &m.TitleOnly, &m.AntiKeywords, &m.QueryDelayMs, &m.QuietHoursEnabled, &m.QuietHoursStartMinute, &m.QuietHoursEndMinute, &m.QuietHoursMode, &m.QuietHoursDelayMs, &m.QuietHoursTimezone, &m.PriceMin, &m.PriceMax, &m.SizeID, &m.CatalogIDs, &m.BrandIDs, &m.ColorIDs, &m.StatusIDs, &m.VideoGamePlatformIDs, &m.VintedExtraParams, &m.Region, &m.AllowedCountries, &m.MinSellerRating, &m.MinSellerRatingCount, &m.Status, &m.DiscordWebhook, &m.WebhookActive, &m.TelegramChatID, &m.TelegramActive, &m.PushActive, &m.PushDevices, &m.NotificationsEnabled, &m.DedupeMonitorAlerts, &m.MarketSignalsEnabled, &m.TelegramMessageStyle, &m.DiscordMessageStyle, &m.ProxyGroupID, &m.ProxySource, &m.ProxyGroupName, &m.ProxyGroupLimitBytes, &m.ProxyGroupRxBytes, &m.ProxyGroupTxBytes, &m.ProxyGroupResetAt, &m.Proxies); err != nil {
+		if err := rows.Scan(&m.ID, &m.UserID, &m.Name, &m.Query, &m.TitleOnly, &m.AntiKeywords, &m.QueryDelayMs, &m.QuietHoursEnabled, &m.QuietHoursStartMinute, &m.QuietHoursEndMinute, &m.QuietHoursMode, &m.QuietHoursDelayMs, &m.QuietHoursTimezone, &m.PriceMin, &m.PriceMax, &m.SizeID, &m.CatalogIDs, &m.BrandIDs, &m.ColorIDs, &m.StatusIDs, &m.VideoGamePlatformIDs, &m.VintedExtraParams, &m.Region, &m.AllowedCountries, &m.MinSellerRating, &m.MinSellerRatingCount, &m.Status, &m.DiscordWebhook, &m.WebhookActive, &m.TelegramChatID, &m.TelegramActive, &m.PushActive, &m.PushDevices, &m.NotificationsEnabled, &m.DedupeMonitorAlerts, &m.MarketSignalsEnabled, &m.MinDealPercent, &m.AlertWithoutEstimate, &m.TelegramMessageStyle, &m.DiscordMessageStyle, &m.ProxyGroupID, &m.ProxySource, &m.ProxyGroupName, &m.ProxyGroupLimitBytes, &m.ProxyGroupRxBytes, &m.ProxyGroupTxBytes, &m.ProxyGroupResetAt, &m.Proxies); err != nil {
 			return nil, err
 		}
 		s.SyncProxyGroupBandwidthState(m)
@@ -3133,13 +3140,13 @@ func (s *Store) GetActiveMonitors() ([]model.Monitor, error) {
 func (s *Store) GetMonitorByID(id int) (model.Monitor, error) {
 	var m model.Monitor
 	err := s.db.QueryRow(`
-		SELECT m.id, m."userId", m.name, m.query, m.title_only, m.anti_keywords, m.query_delay_ms, m.quiet_hours_enabled, m.quiet_hours_start_minute, m.quiet_hours_end_minute, m.quiet_hours_mode, m.quiet_hours_delay_ms, m.quiet_hours_timezone, m.price_min, m.price_max, m.size_id, m.catalog_ids, m.brand_ids, m.color_ids, m.status_ids, m.video_game_platform_ids, m.vinted_extra_params, m.region, m.allowed_countries, m.min_seller_rating, m.min_seller_rating_count, m.status, m.discord_webhook, m.webhook_active, tc.chat_id, m.telegram_active, m.push_active, EXISTS (SELECT 1 FROM push_subscriptions ps WHERE ps."userId" = m."userId"), m.notifications_enabled, u.dedupe_monitor_alerts, u.market_signals_enabled, COALESCE(NULLIF(u.telegram_message_style, ''), 'rich'), COALESCE(NULLIF(u.discord_message_style, ''), 'rich'), m.proxy_group_id, COALESCE(NULLIF(m.proxy_source, ''), CASE WHEN m.proxy_group_id IS NULL THEN 'server' ELSE 'group' END), pg.name, pg.bandwidth_limit_bytes, COALESCE(pg.bandwidth_rx_bytes, 0), COALESCE(pg.bandwidth_tx_bytes, 0), pg.bandwidth_reset_at, pg.proxies
+		SELECT m.id, m."userId", m.name, m.query, m.title_only, m.anti_keywords, m.query_delay_ms, m.quiet_hours_enabled, m.quiet_hours_start_minute, m.quiet_hours_end_minute, m.quiet_hours_mode, m.quiet_hours_delay_ms, m.quiet_hours_timezone, m.price_min, m.price_max, m.size_id, m.catalog_ids, m.brand_ids, m.color_ids, m.status_ids, m.video_game_platform_ids, m.vinted_extra_params, m.region, m.allowed_countries, m.min_seller_rating, m.min_seller_rating_count, m.status, m.discord_webhook, m.webhook_active, tc.chat_id, m.telegram_active, m.push_active, EXISTS (SELECT 1 FROM push_subscriptions ps WHERE ps."userId" = m."userId"), m.notifications_enabled, u.dedupe_monitor_alerts, u.market_signals_enabled, m.min_deal_percent, m.alert_without_estimate, COALESCE(NULLIF(u.telegram_message_style, ''), 'rich'), COALESCE(NULLIF(u.discord_message_style, ''), 'rich'), m.proxy_group_id, COALESCE(NULLIF(m.proxy_source, ''), CASE WHEN m.proxy_group_id IS NULL THEN 'server' ELSE 'group' END), pg.name, pg.bandwidth_limit_bytes, COALESCE(pg.bandwidth_rx_bytes, 0), COALESCE(pg.bandwidth_tx_bytes, 0), pg.bandwidth_reset_at, pg.proxies
 		FROM monitors m
 		JOIN "User" u ON u.id = m."userId"
 		LEFT JOIN proxy_groups pg ON m.proxy_group_id = pg.id
 		LEFT JOIN telegram_connections tc ON tc."userId" = m."userId"
 		WHERE m.id = $1 AND u.banned_at IS NULL`, id,
-	).Scan(&m.ID, &m.UserID, &m.Name, &m.Query, &m.TitleOnly, &m.AntiKeywords, &m.QueryDelayMs, &m.QuietHoursEnabled, &m.QuietHoursStartMinute, &m.QuietHoursEndMinute, &m.QuietHoursMode, &m.QuietHoursDelayMs, &m.QuietHoursTimezone, &m.PriceMin, &m.PriceMax, &m.SizeID, &m.CatalogIDs, &m.BrandIDs, &m.ColorIDs, &m.StatusIDs, &m.VideoGamePlatformIDs, &m.VintedExtraParams, &m.Region, &m.AllowedCountries, &m.MinSellerRating, &m.MinSellerRatingCount, &m.Status, &m.DiscordWebhook, &m.WebhookActive, &m.TelegramChatID, &m.TelegramActive, &m.PushActive, &m.PushDevices, &m.NotificationsEnabled, &m.DedupeMonitorAlerts, &m.MarketSignalsEnabled, &m.TelegramMessageStyle, &m.DiscordMessageStyle, &m.ProxyGroupID, &m.ProxySource, &m.ProxyGroupName, &m.ProxyGroupLimitBytes, &m.ProxyGroupRxBytes, &m.ProxyGroupTxBytes, &m.ProxyGroupResetAt, &m.Proxies)
+	).Scan(&m.ID, &m.UserID, &m.Name, &m.Query, &m.TitleOnly, &m.AntiKeywords, &m.QueryDelayMs, &m.QuietHoursEnabled, &m.QuietHoursStartMinute, &m.QuietHoursEndMinute, &m.QuietHoursMode, &m.QuietHoursDelayMs, &m.QuietHoursTimezone, &m.PriceMin, &m.PriceMax, &m.SizeID, &m.CatalogIDs, &m.BrandIDs, &m.ColorIDs, &m.StatusIDs, &m.VideoGamePlatformIDs, &m.VintedExtraParams, &m.Region, &m.AllowedCountries, &m.MinSellerRating, &m.MinSellerRatingCount, &m.Status, &m.DiscordWebhook, &m.WebhookActive, &m.TelegramChatID, &m.TelegramActive, &m.PushActive, &m.PushDevices, &m.NotificationsEnabled, &m.DedupeMonitorAlerts, &m.MarketSignalsEnabled, &m.MinDealPercent, &m.AlertWithoutEstimate, &m.TelegramMessageStyle, &m.DiscordMessageStyle, &m.ProxyGroupID, &m.ProxySource, &m.ProxyGroupName, &m.ProxyGroupLimitBytes, &m.ProxyGroupRxBytes, &m.ProxyGroupTxBytes, &m.ProxyGroupResetAt, &m.Proxies)
 	if err != nil {
 		return model.Monitor{}, err
 	}

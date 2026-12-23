@@ -61,6 +61,7 @@ func (m *Manager) Sync(ctx context.Context) {
 		return
 	}
 	m.engine.SyncNotificationPolicies(monitors)
+	m.engine.syncMarketRegions(ctx, monitors)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()

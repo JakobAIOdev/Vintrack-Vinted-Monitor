@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"strings"
 	"time"
+
+	"vintrack-worker/internal/market"
 )
 
 // Runtime successes are sampled to bound database writes. Global transport
@@ -62,12 +64,17 @@ type Monitor struct {
 	TelegramActive        bool
 	PushActive            bool
 	// PushDevices is true when the member has at least one push subscription.
-	PushDevices           bool
-	NotificationsEnabled  bool
-	DedupeMonitorAlerts   bool
+	PushDevices          bool
+	NotificationsEnabled bool
+	DedupeMonitorAlerts  bool
 	// MarketSignalsEnabled is the member's opt-in for market estimates and
 	// risk hints on detected items.
-	MarketSignalsEnabled  bool
+	MarketSignalsEnabled bool
+	// MinDealPercent limits alerts to listings at least this far below the
+	// market median. AlertWithoutEstimate decides about listings that have no
+	// estimate. Neither removes listings from the feed.
+	MinDealPercent        *int
+	AlertWithoutEstimate  bool
 	TelegramMessageStyle  NotificationMessageStyle
 	DiscordMessageStyle   NotificationMessageStyle
 	BannedSellerIDs       []int64
@@ -193,14 +200,16 @@ type Item struct {
 	RiskSignals []string `json:"risk_signals,omitempty"`
 }
 
-// MarketEstimate summarises the asking prices of comparable listings that the
-// monitor recently saw. It describes current offers, not sold prices.
+// MarketEstimate summarises the asking prices of comparable listings, already
+// converted to this item's condition. It describes current offers, not sales.
 type MarketEstimate struct {
-	MedianMinor int64  `json:"market_median_minor"`
-	P25Minor    int64  `json:"market_p25_minor"`
-	P75Minor    int64  `json:"market_p75_minor"`
-	SampleSize  int    `json:"market_sample_size"`
-	Scope       string `json:"market_scope"`
+	MedianMinor int64            `json:"market_median_minor"`
+	P25Minor    int64            `json:"market_p25_minor"`
+	P75Minor    int64            `json:"market_p75_minor"`
+	SampleSize  int              `json:"market_sample_size"`
+	Confidence  string           `json:"market_confidence"`
+	Deal        bool             `json:"market_deal"`
+	Comparables []market.Example `json:"market_comparables,omitempty"`
 }
 
 type MonitorHealth struct {

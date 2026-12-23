@@ -365,9 +365,8 @@ func (r *RedisCache) SetUserRegion(userID int64, region string) {
 }
 
 func sellerInfoKey(domain string, userID int64) string {
-	domain = strings.ToLower(strings.TrimSpace(domain))
-	domain = strings.ReplaceAll(domain, ":", "_")
-	return fmt.Sprintf("seller:info:%s:%d", domain, userID)
+	scope := strings.ReplaceAll(SellerScope(domain), ":", "_")
+	return fmt.Sprintf("seller:info:%s:%d", scope, userID)
 }
 
 func (r *RedisCache) GetSellerInfo(ctx context.Context, domain string, userID int64) (SellerInfo, bool) {

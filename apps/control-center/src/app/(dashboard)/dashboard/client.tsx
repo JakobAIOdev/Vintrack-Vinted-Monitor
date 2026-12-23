@@ -157,6 +157,7 @@ export type Monitor = {
     allowed_countries: string | null;
     min_seller_rating: number | null;
     min_seller_rating_count: number | null;
+    min_deal_percent: number | null;
     discord_webhook: string | null;
     webhook_active: boolean;
     telegram_active: boolean;
@@ -289,6 +290,9 @@ function getMonitorFilterLabels(
         labels.unshift(
             `Seller ≥ ${monitor.min_seller_rating.toFixed(1)}★ · ${monitor.min_seller_rating_count}+ ratings`,
         );
+    }
+    if (monitor.min_deal_percent != null) {
+        labels.push(`Alerts ≥ ${monitor.min_deal_percent}% below market`);
     }
 
     return Array.from(new Set(labels));

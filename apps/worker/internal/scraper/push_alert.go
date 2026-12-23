@@ -156,11 +156,17 @@ func pushMessageFor(delivery model.AlertDelivery) pushMessage {
 	switch {
 	case payload.Item != nil:
 		item := payload.Item
-		details := make([]string, 0, 4)
+		details := make([]string, 0, 6)
 		for _, part := range []string{firstNonEmpty(item.TotalPrice, item.Price), item.Size, item.Brand} {
 			if part = strings.TrimSpace(part); part != "" {
 				details = append(details, part)
 			}
+		}
+		if market := model.MarketHeadline(*item); market != "" {
+			details = append(details, market)
+		}
+		if len(item.RiskSignals) > 0 {
+			details = append(details, "⚠️ "+model.RiskSignalLabel(item.RiskSignals[0]))
 		}
 		if name := strings.TrimSpace(payload.MonitorName); name != "" {
 			details = append(details, name)

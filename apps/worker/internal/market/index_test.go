@@ -1,0 +1,198 @@
+package market
+
+import (
+	"fmt"
+	"testing"
+	"time"
+)
+
+func offer(id int64, title string, price int64) Listing {
+	return Listing{
+		ID: id, Title: title, Brand: "Nike", Size: "M", Condition: "Very good",
+		PriceMinor: price, URL: fmt.Sprintf("https://www.vinted.de/items/%d", id), SeenAt: time.Now(),
+	}
+}
+
+func offers(first int64, title string, prices ...int64) []Listing {
+	listings := make([]Listing, len(prices))
+	for index, price := range prices {
+		listings[index] = offer(first+int64(index), title, price)
+	}
+	return listings
+}
+
+func TestEstimateUsesOnlyTheSameKindOfProduct(t *testing.T) {
+	index, now := NewIndex(), time.Now()
+	index.Add("de", offers(100, "Nike Tech Fleece Hoodie", 5000, 5200, 5400, 5600, 5800, 6000, 6200, 6400))
+	index.Add("de", offers(200, "Pantalon Nike Tech Fleece", 2000, 2100, 2200, 2300, 2400, 2500, 2600, 2700))
+	index.Add("de", offers(300, "Nike Tech Fleece Trainingsanzug", 11000, 11500, 12000, 12500, 13000, 13500, 14000, 14500))
+
+	for _, tc := range []struct {
+		title    string
+		low, top int64
+	}{
+		{"Felpa Nike Tech Fleece nera", 5000, 6400}, // another language, same product
+		{"Nike Tech Fleece Jogginghose", 2000, 2700},
+		{"Tuta Nike Tech Fleece", 11000, 14500},
+	} {
+		estimate := index.Estimate("de", offer(1, tc.title, 3000), now)
+		if estimate == nil || estimate.SampleSize != 8 || estimate.MedianMinor < tc.low || estimate.MedianMinor > tc.top {
+			t.Errorf("%q: estimate = %+v, want a median within %d-%d from 8 listings", tc.title, estimate, tc.low, tc.top)
+		}
+	}
+	if estimate := index.Estimate("fr", offer(1, "Nike Tech Fleece Hoodie", 3000), now); estimate != nil {
+		t.Fatalf("another region answered: %+v", estimate)
+	}
+}
+
+func TestEstimateSeparatesPhonesFromCasesAndModels(t *testing.T) {
+	index, now := NewIndex(), time.Now()
+	phone := func(id int64, title, brand string, price int64) Listing {
+		listing := offer(id, title, price)
+		listing.Brand, listing.Size = brand, ""
+		return listing
+	}
+	for step := int64(0); step < 10; step++ {
+		index.Add("de", []Listing{
+			phone(100+step, "iPhone 14 128GB", "Apple iPhone 14", 23000+step*200),
+			phone(200+step, "iPhone 14 Pro", "Apple iPhone 14 Pro", 35000+step*200),
+			phone(300+step, "Coque iPhone 14", "Apple", 200+step*10),
+			phone(400+step, "iPhone 15", "Apple iPhone 15", 42000+step*200),
+			phone(500+step, "iPhone 14 defekt", "Apple iPhone 14", 8000+step*100),
+		})
+	}
+	estimate := index.Estimate("de", phone(1, "Apple iPhone 14 128 GB", "Apple", 15000), now)
+	if estimate == nil || estimate.SampleSize != 10 || estimate.MedianMinor < 23000 || estimate.MedianMinor > 25000 {
+		t.Fatalf("iPhone 14 estimate = %+v", estimate)
+	}
+	// The title contradicts the model the seller picked; the title is right.
+	if estimate := index.Estimate("de", phone(1, "iPhone 11 128gb", "Apple iPhone 14", 14000), now); estimate != nil {
+		t.Fatalf("iPhone 11 compared with other models: %+v", estimate)
+	}
+	if estimate := index.Estimate("de", phone(1, "Display iPhone 14", "Apple iPhone 14", 7000), now); estimate != nil && estimate.MedianMinor > 1000 {
+		t.Fatalf("spare part compared with phones: %+v", estimate)
+	}
+	estimate = index.Estimate("de", phone(1, "Handyhülle iPhone 14", "Apple", 150), now)
+	if estimate == nil || estimate.MedianMinor > 400 {
+		t.Fatalf("case estimate = %+v", estimate)
+	}
+}
+
+func TestEstimateConvertsConditions(t *testing.T) {
+	index, now := NewIndex(), time.Now()
+	index.Add("de", offers(100, "Nike Dunk Low", 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000))
+	worn, unworn := offer(1, "Nike Dunk Low", 4000), offer(2, "Nike Dunk Low", 4000)
+	worn.Condition, unworn.Condition = "Gut", "Neuf avec étiquette"
+	low, high := index.Estimate("de", worn, now), index.Estimate("de", unworn, now)
+	if low == nil || high == nil || low.MedianMinor != 3700 || high.MedianMinor != 7700 {
+		t.Fatalf("good = %+v, new with tags = %+v", low, high)
+	}
+}
+
+func TestEstimateStaysSilentWithoutAgreement(t *testing.T) {
+	index, now := NewIndex(), time.Now()
+	index.Add("de", offers(100, "Nike Jacke", 500, 1000, 2000, 4000, 8000, 16000, 32000, 64000))
+	if estimate := index.Estimate("de", offer(1, "Nike Jacke", 3000), now); estimate != nil {
+		t.Fatalf("estimate from scattered prices = %+v", estimate)
+	}
+	index = NewIndex()
+	index.Add("de", offers(100, "Nike Dunk Low", 5000, 5000, 5000, 5000, 5000))
+	if estimate := index.Estimate("de", offer(1, "Nike Dunk Low", 3000), now); estimate != nil {
+		t.Fatalf("estimate from five listings = %+v", estimate)
+	}
+	// The listing itself is never evidence for its own price.
+	index.Add("de", []Listing{offer(1, "Nike Dunk Low", 3000)})
+	if estimate := index.Estimate("de", offer(1, "Nike Dunk Low", 3000), now); estimate != nil {
+		t.Fatalf("listing compared with itself: %+v", estimate)
+	}
+	index.Add("de", offers(200, "Nike Dunk Low", 5000))
+	if index.Estimate("de", offer(1, "Nike Dunk Low", 3000), now) == nil {
+		t.Fatal("six listings of the same product should be enough")
+	}
+	if estimate := index.Estimate("de", offer(1, "Nike Dunk Low", 3000), now.Add(ListingMaxAge+time.Hour)); estimate != nil {
+		t.Fatalf("estimate from expired listings = %+v", estimate)
+	}
+}
+
+func TestEstimateCountsOneSellerAtMostTwice(t *testing.T) {
+	index, now := NewIndex(), time.Now()
+	spam := offers(100, "Nike Dunk Low", 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000)
+	for position := range spam {
+		spam[position].SellerID = 77
+	}
+	index.Add("de", spam)
+	if estimate := index.Estimate("de", offer(1, "Nike Dunk Low", 3000), now); estimate != nil {
+		t.Fatalf("one seller set the market price: %+v", estimate)
+	}
+}
+
+func TestAddReportsChangesAndStaysBounded(t *testing.T) {
+	index := NewIndex()
+	if changed := index.Add("de", offers(1, "Nike Dunk", 5000, 0)); len(changed) != 1 {
+		t.Fatalf("changed = %v, want only the priced listing", changed)
+	}
+	if changed := index.Add("de", offers(1, "Nike Dunk", 5000)); len(changed) != 0 {
+		t.Fatalf("unchanged listing reported: %v", changed)
+	}
+	if changed := index.Add("de", offers(1, "Nike Dunk", 4000)); len(changed) != 1 {
+		t.Fatalf("price change not reported: %v", changed)
+	}
+	start := time.Now()
+	batch := make([]Listing, 0, MaxListingsPerRegion*11/10)
+	for id := int64(1); id <= int64(cap(batch)); id++ {
+		listing := offer(id, "Nike Dunk", 5000)
+		listing.SeenAt = start.Add(time.Duration(id) * time.Second)
+		batch = append(batch, listing)
+	}
+	index.Add("de", batch)
+	if got := index.Len("de"); got != MaxListingsPerRegion {
+		t.Fatalf("listings = %d, want %d", got, MaxListingsPerRegion)
+	}
+	region := index.region("de", false)
+	if region.entries[1] != nil || region.entries[int64(len(batch))] == nil {
+		t.Fatal("the oldest listings must be evicted first")
+	}
+	if got := region.documents["nike"]; got != MaxListingsPerRegion {
+		t.Fatalf("word count = %d after eviction", got)
+	}
+}
+
+func TestIsDeal(t *testing.T) {
+	estimate := &Estimate{MedianMinor: 5000, P25Minor: 4200, P75Minor: 6000, Confidence: ConfidenceHigh}
+	for _, tc := range []struct {
+		price    int64
+		currency string
+		want     bool
+	}{
+		{3900, "EUR", true},
+		{4100, "EUR", false}, // cheap, but only 18 % below the median
+		{0, "EUR", false},
+		{2200, "EUR", false}, // 56 % below: check it first
+		{3900, "CZK", false}, // 11 CZK saved is small change
+	} {
+		if got := IsDeal(tc.price, tc.currency, estimate); got != tc.want {
+			t.Errorf("IsDeal(%d %s) = %v, want %v", tc.price, tc.currency, got, tc.want)
+		}
+	}
+	// 40 % below the median is normal where a quarter of the offers is cheaper.
+	if IsDeal(3000, "EUR", &Estimate{MedianMinor: 5000, P25Minor: 2800, P75Minor: 6100, Confidence: ConfidenceHigh}) {
+		t.Error("a price inside the usual range is not a deal")
+	}
+	if IsDeal(200, "EUR", &Estimate{MedianMinor: 400, P25Minor: 300, P75Minor: 500, Confidence: ConfidenceHigh}) {
+		t.Error("saving 2 EUR is not a deal")
+	}
+	if IsDeal(3900, "EUR", &Estimate{MedianMinor: 5000, P25Minor: 4200, P75Minor: 6000, Confidence: ConfidenceMedium}) {
+		t.Error("a rough comparison cannot prove a deal")
+	}
+}
+
+func TestParseConditionIgnoresLanguage(t *testing.T) {
+	for label, want := range map[string]Condition{
+		"Sehr gut": ConditionVeryGood, "Très bon état": ConditionVeryGood, "Nowy z metką": ConditionNewWithTags,
+		"Nový bez visačky": ConditionNewWithoutTags, "good": ConditionGood, "XL": ConditionUnknown, "": ConditionUnknown,
+	} {
+		if got := ParseCondition(label); got != want {
+			t.Errorf("ParseCondition(%q) = %d, want %d", label, got, want)
+		}
+	}
+}

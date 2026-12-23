@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"vintrack-worker/internal/market"
 	"vintrack-worker/internal/model"
 
 	"github.com/lib/pq"
@@ -43,6 +45,9 @@ func TestSaveItemPersistsMarketEstimateAndRiskSignals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if monitor.MinDealPercent != nil || !monitor.AlertWithoutEstimate {
+		t.Fatal("the deal rule must default to every alert")
+	}
 	if monitor.MarketSignalsEnabled {
 		t.Fatal("market signals must default to off")
 	}
@@ -56,15 +61,16 @@ func TestSaveItemPersistsMarketEstimateAndRiskSignals(t *testing.T) {
 	item := model.Item{
 		ID: suffix, MonitorID: monitorID, Title: "Nike Dunk", Price: "34.0 EUR", URL: "https://www.vinted.de/items/1",
 		FoundAt: time.Now().UTC(), PriceMinor: 3400, Currency: "EUR",
-		MarketEstimate: &model.MarketEstimate{MedianMinor: 5000, P25Minor: 4200, P75Minor: 6000, SampleSize: 24, Scope: model.MarketScopeSimilar},
+		MarketEstimate: &model.MarketEstimate{MedianMinor: 5000, P25Minor: 4200, P75Minor: 6000, SampleSize: 24, Confidence: "high", Deal: true, Comparables: []market.Example{{ID: 7, Title: "Nike Dunk", PriceMinor: 5000, URL: "https://www.vinted.de/items/7"}}},
 		RiskSignals:    []string{model.RiskSignalFarBelowMarket},
 	}
 	if err := store.SaveItem(item); err != nil {
 		t.Fatal(err)
 	}
 
-	// The enrichment save carries the same estimate and an extra hint.
-	item.RiskSignals = []string{model.RiskSignalFarBelowMarket, model.RiskSignalNewSellerLowPrice}
+	// The enrichment save knows the seller and adds a hint. Hints add up and
+	// withdraw the deal, whichever save comes last.
+	item.RiskSignals = []string{model.RiskSignalNewSellerLowPrice}
 	if err := store.BatchSaveItems([]model.Item{item}); err != nil {
 		t.Fatal(err)
 	}
@@ -77,15 +83,16 @@ func TestSaveItemPersistsMarketEstimateAndRiskSignals(t *testing.T) {
 
 	var priceMinor, median, p25, p75 int64
 	var sampleSize int
-	var currency, scope string
+	var currency, confidence, comparables string
+	var deal bool
 	var risks []string
 	if err := db.QueryRowContext(ctx, `SELECT price_minor, currency, market_median_minor, market_p25_minor, market_p75_minor,
-		market_sample_size, market_scope, risk_signals FROM items WHERE id = $1 AND monitor_id = $2`, item.ID, monitorID).
-		Scan(&priceMinor, &currency, &median, &p25, &p75, &sampleSize, &scope, pq.Array(&risks)); err != nil {
+		market_sample_size, market_confidence, market_deal, market_comparables, risk_signals FROM items WHERE id = $1 AND monitor_id = $2`, item.ID, monitorID).
+		Scan(&priceMinor, &currency, &median, &p25, &p75, &sampleSize, &confidence, &deal, &comparables, pq.Array(&risks)); err != nil {
 		t.Fatal(err)
 	}
-	if priceMinor != 3400 || currency != "EUR" || median != 5000 || p25 != 4200 || p75 != 6000 || sampleSize != 24 || scope != "similar" {
-		t.Fatalf("stored market = %d %s %d %d %d %d %s", priceMinor, currency, median, p25, p75, sampleSize, scope)
+	if priceMinor != 3400 || currency != "EUR" || median != 5000 || p25 != 4200 || p75 != 6000 || sampleSize != 24 || confidence != "high" || deal || !strings.Contains(comparables, "\"price_minor\": 5000") {
+		t.Fatalf("stored market = %d %s %d %d %d %d %s %v %s", priceMinor, currency, median, p25, p75, sampleSize, confidence, deal, comparables)
 	}
 	if len(risks) != 2 || risks[1] != model.RiskSignalNewSellerLowPrice {
 		t.Fatalf("stored risk signals = %v", risks)

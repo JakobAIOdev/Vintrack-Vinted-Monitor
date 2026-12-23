@@ -1,203 +1,199 @@
 package scraper
 
 import (
-	"sort"
+	"context"
+	"log"
 	"strings"
 	"sync"
 	"time"
 
+	"vintrack-worker/internal/database"
+	"vintrack-worker/internal/market"
 	"vintrack-worker/internal/model"
 )
 
-// Market estimates are built only from catalog pages the monitor already
-// fetches: no extra Vinted request is made. Each monitor keeps a bounded window
-// of recent asking prices and a new listing is compared with the narrowest
-// scope that has enough samples.
 const (
-	maxMarketSamplesPerMonitor = 250
-	marketSampleMaxAge         = 7 * 24 * time.Hour
-	minSimilarMarketSamples    = 8
-	minBrandMarketSamples      = 10
-	minSearchMarketSamples     = 15
+	marketFlushInterval = 30 * time.Second
+	marketPruneInterval = time.Hour
+	marketFlushBatch    = 500
+	// maxPendingMarketListings bounds memory while the database is down. The
+	// in-memory index keeps working; only restart recovery loses rows.
+	maxPendingMarketListings = 20000
 )
 
-type marketSample struct {
-	priceMinor int64
-	brand      string
-	size       string
-	condition  string
-	seenAt     time.Time
-}
+// marketData owns the comparable listings of every region in which a member
+// uses market prices. Listings come from pages the monitors fetch anyway, as
+// long as those have no price limit, and from rare reference pages.
+type marketData struct {
+	index      *market.Index
+	references *marketReferences
 
-type marketWindow struct {
-	currency string
-	// searchScope is false for monitors with several queries: their pages mix
-	// unrelated searches, so only brand-scoped comparisons are meaningful.
-	searchScope bool
-	samples     map[int64]marketSample
-}
-
-type marketBook struct {
 	mu      sync.Mutex
-	windows map[int]*marketWindow
+	regions map[string]bool
+	pending []database.MarketListing
 }
 
-func newMarketBook() *marketBook {
-	return &marketBook{windows: make(map[int]*marketWindow)}
-}
-
-// acquire starts a fresh window for a monitor task. A restarted task replaces
-// the previous window, because its query or filters may have changed.
-func (b *marketBook) acquire(monitor model.Monitor) *marketWindow {
-	if b == nil {
-		return nil
+func newMarketData() *marketData {
+	return &marketData{
+		index: market.NewIndex(), references: newMarketReferences(), regions: make(map[string]bool),
 	}
-	window := &marketWindow{
-		currency:    model.DomainCurrency(model.RegionDomain(monitor.Region)),
-		searchScope: len(parseMonitorQueries(monitor.Query)) <= 1,
-		samples:     make(map[int64]marketSample, 64),
-	}
-	b.mu.Lock()
-	b.windows[monitor.ID] = window
-	b.mu.Unlock()
-	return window
 }
 
-// release drops the window unless a newer task has already replaced it.
-func (b *marketBook) release(monitorID int, window *marketWindow) {
-	if b == nil || window == nil {
+func (d *marketData) enabled(region string) bool {
+	if d == nil {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.regions[strings.ToLower(region)]
+}
+
+// syncMarketRegions restores stored listings for regions that need them. It
+// runs before the monitor tasks start, so a restart does not lose estimates.
+func (e *Engine) syncMarketRegions(ctx context.Context, monitors []model.Monitor) {
+	if e == nil || e.market == nil {
 		return
 	}
-	b.mu.Lock()
-	if b.windows[monitorID] == window {
-		delete(b.windows, monitorID)
+	wanted := make(map[string]bool)
+	for _, monitor := range monitors {
+		if monitor.MarketSignalsEnabled {
+			wanted[strings.ToLower(monitor.Region)] = true
+		}
 	}
-	b.mu.Unlock()
+	for region := range wanted {
+		if e.market.enabled(region) {
+			continue
+		}
+		loadCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		stored, err := e.db.LoadMarketListings(loadCtx, region, time.Now().Add(-market.ListingMaxAge), market.MaxListingsPerRegion)
+		cancel()
+		if err != nil {
+			log.Printf("[market:%s] load comparable listings: %v", region, err)
+		}
+		listings := make([]market.Listing, len(stored))
+		for index, row := range stored {
+			listings[index] = row.Listing
+			listings[index].Currency = model.RegionCurrency(region)
+		}
+		e.market.index.Add(region, listings)
+		log.Printf("[market:%s] enabled with %d stored comparable listings", region, len(listings))
+	}
+	e.market.mu.Lock()
+	e.market.regions = wanted
+	e.market.mu.Unlock()
 }
 
-func (b *marketBook) observe(window *marketWindow, items []model.VintedItem, now time.Time) {
-	if b == nil || window == nil || len(items) == 0 {
+// observeMarketPage feeds a catalog page into the index. Pages of a search
+// with a price limit are cut off at that limit and would shift every median.
+func (e *Engine) observeMarketPage(monitor model.Monitor, items []model.VintedItem, now time.Time) {
+	if monitor.PriceMin != nil || monitor.PriceMax != nil {
 		return
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	e.addMarketListings(monitor, items, now)
+}
+
+// marketCategories are the categories every result of a search belongs to.
+func marketCategories(monitor model.Monitor) string {
+	if nonEmptyString(monitor.VideoGamePlatformIDs) != "" {
+		return videoGamePlatformCatalogID
+	}
+	return nonEmptyString(monitor.CatalogIDs)
+}
+
+func (e *Engine) addMarketListings(monitor model.Monitor, items []model.VintedItem, now time.Time) {
+	region := monitor.Region
+	if len(items) == 0 || !e.market.enabled(region) {
+		return
+	}
+	domain := model.RegionDomain(region)
+	categories := marketCategories(monitor)
+	currency := model.RegionCurrency(region)
+	listings := make([]market.Listing, 0, len(items))
 	for _, item := range items {
-		priceMinor, ok := vintedPriceMinor(item.Price, window.currency)
-		if !ok {
-			continue
+		if listing, ok := marketListing(item, domain, currency, categories, now); ok {
+			listings = append(listings, listing)
 		}
-		if _, exists := window.samples[item.ID]; !exists && len(window.samples) >= maxMarketSamplesPerMonitor {
-			window.evictOldest(now)
+	}
+	changed := e.market.index.Add(region, listings)
+	if len(changed) == 0 {
+		return
+	}
+	e.market.mu.Lock()
+	defer e.market.mu.Unlock()
+	for _, listing := range changed {
+		if len(e.market.pending) >= maxPendingMarketListings {
+			return
 		}
-		window.samples[item.ID] = marketSample{
-			priceMinor: priceMinor,
-			brand:      normalizeMarketKey(item.BrandTitle),
-			size:       normalizeMarketKey(vintedItemSize(item)),
-			condition:  normalizeMarketKey(item.Condition),
-			seenAt:     now,
+		e.market.pending = append(e.market.pending, database.MarketListing{Region: strings.ToLower(region), Listing: listing})
+	}
+}
+
+func marketListing(item model.VintedItem, domain, currency, categories string, now time.Time) (market.Listing, bool) {
+	priceMinor, ok := vintedPriceMinor(item.Price, currency)
+	if !ok {
+		return market.Listing{}, false
+	}
+	itemURL := item.Url
+	if !strings.HasPrefix(itemURL, "http") {
+		itemURL = "https://" + domain + itemURL
+	}
+	return market.Listing{
+		ID: item.ID, SellerID: item.User.ID, Title: item.Title, Brand: item.BrandTitle,
+		Size: vintedItemSize(item), Condition: item.Condition, PriceMinor: priceMinor,
+		Currency: currency, Categories: categories,
+		URL: itemURL, ImageURL: item.Photo.Url, SeenAt: now,
+	}, true
+}
+
+// marketPersistenceWorker writes new comparable listings in batches and keeps
+// the table bounded.
+func (e *Engine) marketPersistenceWorker() {
+	defer e.jobsWG.Done()
+	flush := time.NewTicker(marketFlushInterval)
+	defer flush.Stop()
+	prune := time.NewTicker(marketPruneInterval)
+	defer prune.Stop()
+	for {
+		select {
+		case <-e.jobsCtx.Done():
+			return
+		case <-flush.C:
+			e.flushMarketListings(e.jobsCtx)
+		case <-prune.C:
+			ctx, cancel := context.WithTimeout(e.jobsCtx, time.Minute)
+			if err := e.db.PruneMarketListings(ctx, time.Now().Add(-market.ListingMaxAge), market.MaxListingsPerRegion); err != nil {
+				log.Printf("[market] prune comparable listings: %v", err)
+			}
+			cancel()
 		}
 	}
 }
 
-// evictOldest removes expired samples, or the least recently seen one when
-// none has expired. The window is small, so a linear scan is fine.
-func (w *marketWindow) evictOldest(now time.Time) {
-	var oldestID int64
-	var oldestAt time.Time
-	expired := false
-	for id, sample := range w.samples {
-		if now.Sub(sample.seenAt) > marketSampleMaxAge {
-			delete(w.samples, id)
-			expired = true
-			continue
+func (e *Engine) flushMarketListings(ctx context.Context) {
+	for {
+		e.market.mu.Lock()
+		count := min(marketFlushBatch, len(e.market.pending))
+		batch := append([]database.MarketListing(nil), e.market.pending[:count]...)
+		e.market.mu.Unlock()
+		if count == 0 {
+			return
 		}
-		if oldestAt.IsZero() || sample.seenAt.Before(oldestAt) {
-			oldestID, oldestAt = id, sample.seenAt
+		writeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := e.db.SaveMarketListings(writeCtx, batch)
+		cancel()
+		if err != nil {
+			log.Printf("[market] store %d comparable listings: %v", count, err)
+			return
 		}
+		// Only this worker removes entries, so the batch is still the prefix.
+		e.market.mu.Lock()
+		e.market.pending = append([]database.MarketListing(nil), e.market.pending[count:]...)
+		e.market.mu.Unlock()
 	}
-	if !expired && !oldestAt.IsZero() {
-		delete(w.samples, oldestID)
-	}
-}
-
-// estimate compares an item with the monitor's window. It returns nil when no
-// scope has enough comparable listings.
-func (b *marketBook) estimate(monitorID int, item model.VintedItem, now time.Time) *model.MarketEstimate {
-	if b == nil {
-		return nil
-	}
-	b.mu.Lock()
-	window := b.windows[monitorID]
-	if window == nil {
-		b.mu.Unlock()
-		return nil
-	}
-	brand := normalizeMarketKey(item.BrandTitle)
-	size := normalizeMarketKey(vintedItemSize(item))
-	condition := normalizeMarketKey(item.Condition)
-	var similar, sameBrand, search []int64
-	for id, sample := range window.samples {
-		if id == item.ID || now.Sub(sample.seenAt) > marketSampleMaxAge {
-			continue
-		}
-		if window.searchScope {
-			search = append(search, sample.priceMinor)
-		}
-		if brand == "" || sample.brand != brand || sample.condition != condition {
-			continue
-		}
-		sameBrand = append(sameBrand, sample.priceMinor)
-		if size != "" && sample.size == size {
-			similar = append(similar, sample.priceMinor)
-		}
-	}
-	b.mu.Unlock()
-
-	switch {
-	case len(similar) >= minSimilarMarketSamples:
-		return summarizeMarketPrices(similar, model.MarketScopeSimilar)
-	case len(sameBrand) >= minBrandMarketSamples:
-		return summarizeMarketPrices(sameBrand, model.MarketScopeBrand)
-	case len(search) >= minSearchMarketSamples:
-		return summarizeMarketPrices(search, model.MarketScopeSearch)
-	default:
-		return nil
-	}
-}
-
-func summarizeMarketPrices(prices []int64, scope string) *model.MarketEstimate {
-	if len(prices) == 0 {
-		return nil
-	}
-	sort.Slice(prices, func(i, j int) bool { return prices[i] < prices[j] })
-	return &model.MarketEstimate{
-		MedianMinor: medianMinor(prices),
-		P25Minor:    nearestRank(prices, 25),
-		P75Minor:    nearestRank(prices, 75),
-		SampleSize:  len(prices),
-		Scope:       scope,
-	}
-}
-
-func medianMinor(sorted []int64) int64 {
-	middle := len(sorted) / 2
-	if len(sorted)%2 == 1 {
-		return sorted[middle]
-	}
-	return (sorted[middle-1] + sorted[middle]) / 2
-}
-
-// nearestRank returns the nearest-rank percentile of an ascending slice.
-func nearestRank(sorted []int64, percentile int) int64 {
-	rank := (percentile*len(sorted) + 99) / 100
-	if rank < 1 {
-		rank = 1
-	}
-	return sorted[rank-1]
 }
 
 // vintedPriceMinor parses a catalog price. An empty currency is accepted;
-// another region's currency is not, so mixed windows cannot form.
+// another region's currency is not, so mixed price levels cannot form.
 func vintedPriceMinor(price model.VintedPrice, expectedCurrency string) (int64, bool) {
 	currency := strings.ToUpper(strings.TrimSpace(price.Currency))
 	if expectedCurrency != "" && currency != "" && currency != expectedCurrency {
@@ -217,10 +213,6 @@ func vintedItemSize(item model.VintedItem) string {
 	return item.Size
 }
 
-func normalizeMarketKey(value string) string {
-	return strings.ToLower(strings.Join(strings.Fields(value), " "))
-}
-
 // applyListingInsights adds the market estimate and risk hints when the
 // member has opted in. Without the opt-in the item carries neither.
 func (e *Engine) applyListingInsights(item *model.Item, monitor model.Monitor, vintedItem model.VintedItem) {
@@ -228,21 +220,45 @@ func (e *Engine) applyListingInsights(item *model.Item, monitor model.Monitor, v
 		return
 	}
 	e.applyMarketPrice(item, monitor, vintedItem)
-	item.RiskSignals = evaluateRiskSignals(*item, vintedItem.Description)
+	applyRiskSignals(item)
 }
 
 // applyMarketPrice sets the parsed price and, when available, the estimate.
 func (e *Engine) applyMarketPrice(item *model.Item, monitor model.Monitor, vintedItem model.VintedItem) {
-	currency := model.DomainCurrency(model.RegionDomain(monitor.Region))
-	if minor, ok := vintedPriceMinor(vintedItem.Price, currency); ok {
-		item.PriceMinor = minor
-		item.Currency = strings.ToUpper(strings.TrimSpace(vintedItem.Price.Currency))
-		if item.Currency == "" {
-			item.Currency = currency
-		}
-	}
-	if e == nil || item.PriceMinor == 0 {
+	currency := model.RegionCurrency(monitor.Region)
+	now := time.Now()
+	listing, ok := marketListing(vintedItem, model.RegionDomain(monitor.Region), currency, marketCategories(monitor), now)
+	if !ok {
 		return
 	}
-	item.MarketEstimate = e.market.estimate(monitor.ID, vintedItem, time.Now())
+	item.PriceMinor = listing.PriceMinor
+	item.Currency = currency
+	if e == nil || e.market == nil {
+		return
+	}
+	estimate := e.market.index.Estimate(monitor.Region, listing, now)
+	if estimate == nil {
+		return
+	}
+	item.MarketEstimate = &model.MarketEstimate{
+		MedianMinor: estimate.MedianMinor, P25Minor: estimate.P25Minor, P75Minor: estimate.P75Minor,
+		SampleSize: estimate.SampleSize, Confidence: estimate.Confidence,
+		Deal:        market.IsDeal(listing.PriceMinor, currency, estimate),
+		Comparables: estimate.Examples,
+	}
+}
+
+// dealAlertAllowed applies the monitor's "only alert me about deals" rule. The
+// listing is always kept in the feed; the rule only decides about alerts. It
+// uses the same verdict as the deal badge. A suspiciously low price still
+// alerts, because the member should decide, and says so in the message.
+func dealAlertAllowed(monitor model.Monitor, item model.Item) bool {
+	if !monitor.MarketSignalsEnabled || monitor.MinDealPercent == nil || *monitor.MinDealPercent <= 0 {
+		return true
+	}
+	if !model.MarketReliable(item) {
+		return monitor.AlertWithoutEstimate
+	}
+	delta, ok := model.MarketDeltaPercent(item)
+	return ok && delta <= -*monitor.MinDealPercent && (item.Deal || len(item.RiskSignals) > 0)
 }

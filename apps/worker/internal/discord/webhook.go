@@ -295,7 +295,7 @@ func buildCompactFields(item model.Item) []map[string]interface{} {
 		{name: "Condition", value: item.Condition},
 		{name: "Region", value: item.Location},
 		{name: "Seller rating", value: item.Rating},
-		{name: "Market", value: compactMarketValue(item)},
+		{name: "Market", value: model.MarketCompact(item)},
 		{name: "Risk hints", value: model.RiskSummary(item)},
 	}
 
@@ -466,15 +466,6 @@ func itemPriceValue(item model.Item) string {
 		priceValue = fmt.Sprintf("**%s**\n%s total", fallbackText(item.Price, "Unknown"), item.TotalPrice)
 	}
 	return priceValue
-}
-
-// compactMarketValue is "32% below market (median 45.00 EUR)", or "".
-func compactMarketValue(item model.Item) string {
-	label := model.MarketDeltaLabel(item)
-	if label == "" {
-		return ""
-	}
-	return fmt.Sprintf("%s (median %s)", label, model.FormatMinor(item.MedianMinor, item.Currency))
 }
 
 func isHTTPURL(rawURL string) bool {

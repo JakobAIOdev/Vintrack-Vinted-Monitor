@@ -27,6 +27,7 @@ import {
     normalizeLiveFeedResetAt,
 } from "@/lib/live-feed";
 import { useMonitorItemStream } from "@/components/monitors/monitor-stream-context";
+import { marketComparison, mergeMarketSignals } from "@/lib/market-signals";
 
 type FeedSummary = {
     activeMonitors: number;
@@ -45,6 +46,7 @@ export default function FeedPage() {
     const [retryCount, setRetryCount] = useState(0);
     const [search, setSearch] = useState("");
     const [monitorFilter, setMonitorFilter] = useState("all");
+    const [dealsOnly, setDealsOnly] = useState(false);
     const [itemCap, setItemCap] = useState(() =>
         typeof window === "undefined"
             ? DEFAULT_LIVE_FEED_ITEM_CAP
@@ -148,22 +150,7 @@ export default function FeedPage() {
                         newItem.seller_profile_url ||
                         existing.seller_profile_url,
                     total_price: newItem.total_price || existing.total_price,
-                    // An enrichment update re-sends the estimate and may add
-                    // a seller-based risk hint.
-                    market_median_minor:
-                        newItem.market_median_minor ??
-                        existing.market_median_minor,
-                    market_p25_minor:
-                        newItem.market_p25_minor ?? existing.market_p25_minor,
-                    market_p75_minor:
-                        newItem.market_p75_minor ?? existing.market_p75_minor,
-                    market_sample_size:
-                        newItem.market_sample_size ??
-                        existing.market_sample_size,
-                    market_scope: newItem.market_scope ?? existing.market_scope,
-                    price_minor: newItem.price_minor ?? existing.price_minor,
-                    currency: newItem.currency ?? existing.currency,
-                    risk_signals: newItem.risk_signals ?? existing.risk_signals,
+                    ...mergeMarketSignals(existing, newItem),
                 };
                 const updated = [...prev];
                 updated[existingIdx] = merged;
@@ -200,6 +187,7 @@ export default function FeedPage() {
         setItems([]);
         setSearch("");
         setMonitorFilter("all");
+        setDealsOnly(false);
         window.localStorage.setItem(
             LIVE_FEED_RESET_STORAGE_KEY,
             String(nextResetAt),
@@ -226,8 +214,10 @@ export default function FeedPage() {
     }, [items]);
     const filteredItems = useMemo(() => {
         const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-        if (!terms.length && monitorFilter === "all") return items;
+        if (!terms.length && monitorFilter === "all" && !dealsOnly)
+            return items;
         return items.filter((item) => {
+            if (dealsOnly && !marketComparison(item)?.isDeal) return false;
             if (
                 monitorFilter !== "all" &&
                 String(item.monitor_id) !== monitorFilter
@@ -246,8 +236,12 @@ export default function FeedPage() {
                 .toLowerCase();
             return terms.every((term) => text.includes(term));
         });
-    }, [items, search, monitorFilter]);
-    const hasFilters = search.trim() !== "" || monitorFilter !== "all";
+    }, [items, search, monitorFilter, dealsOnly]);
+    const hasFilters =
+        search.trim() !== "" || monitorFilter !== "all" || dealsOnly;
+    // Without market prices in the feed there is nothing to filter by.
+    const showDealsFilter =
+        dealsOnly || items.some((item) => item.market_median_minor != null);
     const hasActiveMonitors = activeMonitorCount > 0;
     const liveBadgeClassName = hasActiveMonitors
         ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
@@ -320,6 +314,16 @@ export default function FeedPage() {
                                 </option>
                             ))}
                         </select>
+                        {showDealsFilter && (
+                            <button
+                                type="button"
+                                aria-pressed={dealsOnly}
+                                onClick={() => setDealsOnly((on) => !on)}
+                                className="border-input bg-card text-muted-foreground hover:text-foreground focus-visible:ring-ring h-10 shrink-0 rounded-lg border px-3 text-[13px] font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none aria-pressed:border-emerald-600 aria-pressed:bg-emerald-600 aria-pressed:text-white md:h-[2.375rem]"
+                            >
+                                Deals only
+                            </button>
+                        )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 max-md:w-full">
                         <label className="relative inline-flex max-w-full min-w-0 items-center">
@@ -396,6 +400,7 @@ export default function FeedPage() {
                             onClick={() => {
                                 setSearch("");
                                 setMonitorFilter("all");
+                                setDealsOnly(false);
                             }}
                         >
                             Clear filters
@@ -476,7 +481,9 @@ export default function FeedPage() {
                     </h3>
                     <p className="text-muted-foreground mt-1 max-w-sm text-center text-sm">
                         {items.length > 0
-                            ? "Try another search or show items from all monitors."
+                            ? dealsOnly
+                                ? "No item is clearly below market right now. Clear the filters to see everything."
+                                : "Try another search or show items from all monitors."
                             : summary && !hasActiveMonitors
                               ? "Create or start a monitor from your dashboard. New finds will appear here automatically."
                               : "New items will appear here in real-time as your monitors find them."}
@@ -489,6 +496,7 @@ export default function FeedPage() {
                             onClick={() => {
                                 setSearch("");
                                 setMonitorFilter("all");
+                                setDealsOnly(false);
                             }}
                         >
                             Clear search and filters

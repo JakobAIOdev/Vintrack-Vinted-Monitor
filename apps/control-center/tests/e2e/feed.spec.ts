@@ -137,26 +137,40 @@ test.describe("dashboard feed", () => {
         await expect(nikeCard.getByText("19.00 EUR")).toBeVisible();
         await expect(nikeCard.getByText("24.49 EUR total")).toBeVisible();
         await expect(nikeCard.getByText("E2E Mock Feed")).toBeVisible();
-        const marketBadge = nikeCard.getByText("58% below market");
-        await expect(marketBadge).toBeVisible();
-        await expect(marketBadge).toHaveAttribute(
-            "title",
-            /Median .*45.*across 18 similar listings.*not sold prices/,
+        const marketBadge = nikeCard.getByRole("button", {
+            name: "58% below market · check first",
+        });
+        await expect(marketBadge).toHaveAttribute("aria-expanded", "false");
+        const cardHeight = (await nikeCard.boundingBox())?.height;
+        await marketBadge.click();
+        const evidence = page.getByTestId("market-evidence");
+        await expect(evidence).toContainText(
+            /same product mostly asks .*38.*52.*median .*45.*18 listings.*not sold prices/,
         );
-        const riskBadge = nikeCard.getByText(
-            "Price far below comparable listings",
+        await expect(evidence).toContainText(
+            /Price far below comparable listings.*not a verdict on authenticity/,
         );
-        await expect(riskBadge).toBeVisible();
-        await expect(riskBadge).toHaveAttribute(
-            "title",
-            /not a verdict on authenticity/,
-        );
+        await expect(
+            evidence.getByRole("link", { name: /Nike Dunk Low Panda/ }),
+        ).toHaveAttribute("href", /990101/);
+        // The details float above the feed and never stretch the grid row.
+        expect((await nikeCard.boundingBox())?.height).toBe(cardHeight);
+        await page.keyboard.press("Escape");
+        await expect(evidence).toHaveCount(0);
         const carharttCard = page
             .getByTestId("item-card")
             .filter({ hasText: "E2E Carhartt Detroit Jacket" })
             .first();
         await expect(carharttCard).toBeVisible();
         await expect(carharttCard.getByText(/market/)).toHaveCount(0);
+
+        const dealsOnly = page.getByRole("button", { name: "Deals only" });
+        await dealsOnly.click();
+        await expect(carharttCard).toHaveCount(0);
+        // A suspiciously cheap listing is no deal.
+        await expect(nikeCard).toHaveCount(0);
+        await dealsOnly.click();
+        await expect(carharttCard).toBeVisible();
 
         await expect(
             nikeCard.locator('img[src="/mock-images/vinted-1.svg"]').first(),
@@ -201,16 +215,60 @@ test.describe("dashboard feed", () => {
         await page.goto("/feed");
         await expect(nikeCard).toBeVisible();
         await expect(nikeCard.getByText("58% below market")).toHaveCount(0);
-        await expect(
-            nikeCard.getByText("Price far below comparable listings"),
-        ).toHaveCount(0);
+        await expect(nikeCard.getByText(/check first/)).toHaveCount(0);
 
         await setMarketSignals(true);
         await page.goto("/feed");
         await expect(nikeCard.getByText("58% below market")).toBeVisible();
+        await expect(nikeCard.getByText(/check first/)).toBeVisible();
+    });
+
+    test("saves the deal alert rule and restores it in the form", async ({
+        page,
+    }, testInfo) => {
+        test.skip(
+            testInfo.project.name !== "chromium",
+            "Shared monitor mutation is covered once.",
+        );
+        const field = page.getByTestId("deal-alert-field");
+        const ruleSwitch = field.getByRole("switch", {
+            name: "Only alert me about good prices",
+        });
+        const withoutEstimate = field.getByRole("checkbox", {
+            name: /no market price is known/,
+        });
+        const openNotifications = async () => {
+            await page.goto("/monitors/990001/edit");
+            await page
+                .locator("#monitor-notifications")
+                .getByText("Notifications", { exact: true })
+                .first()
+                .click();
+            await expect(ruleSwitch).toBeVisible();
+        };
+        const save = async () => {
+            await page.getByRole("button", { name: /^Save/ }).first().click();
+            await page.waitForURL((url) => !url.pathname.endsWith("/edit"));
+        };
+
+        await openNotifications();
+        await expect(ruleSwitch).toHaveAttribute("aria-checked", "false");
+        await ruleSwitch.click();
+        await field.getByRole("button", { name: "30%" }).click();
+        await withoutEstimate.click();
+        await save();
+
+        await openNotifications();
+        await expect(ruleSwitch).toHaveAttribute("aria-checked", "true");
         await expect(
-            nikeCard.getByText("Price far below comparable listings"),
-        ).toBeVisible();
+            field.getByRole("button", { name: "30%" }),
+        ).toHaveAttribute("aria-pressed", "true");
+        await expect(withoutEstimate).not.toBeChecked();
+
+        await ruleSwitch.click();
+        await save();
+        await openNotifications();
+        await expect(ruleSwitch).toHaveAttribute("aria-checked", "false");
     });
 
     test("filters locally by search and monitor, then clears an empty result", async ({

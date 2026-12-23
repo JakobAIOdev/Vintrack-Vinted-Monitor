@@ -49,7 +49,7 @@ type Engine struct {
 	sellerFlightsMu        sync.Mutex
 	sellerFlights          map[string]*sellerFetchFlight
 	sellerRefreshes        sync.Map
-	market                 *marketBook
+	market                 *marketData
 	notificationPolicies   map[int]notificationPolicy
 	notificationPoliciesMu sync.RWMutex
 	freeProxySuccessSeen   map[string]time.Time
@@ -124,7 +124,7 @@ func NewEngine(db *database.Store, pm *proxy.Manager, freePM *proxy.RegionPools)
 		pools:                  make(map[string]*ClientPool),
 		enrichers:              make(map[string]*SellerEnricher),
 		sellerFlights:          make(map[string]*sellerFetchFlight),
-		market:                 newMarketBook(),
+		market:                 newMarketData(),
 		notificationPolicies:   make(map[int]notificationPolicy),
 		freeProxySuccessSeen:   make(map[string]time.Time),
 		freePacingPolicy:       loadFreeProxyPacingPolicy(db),
@@ -152,8 +152,9 @@ func NewEngine(db *database.Store, pm *proxy.Manager, freePM *proxy.RegionPools)
 	engine.priceWatchSharedMaxRPM.Store(30)
 	engine.priceWatchPersonalRPM.Store(2)
 	engine.startPipelines()
-	engine.jobsWG.Add(1)
+	engine.jobsWG.Add(2)
 	go engine.catalogLatencyHeartbeat()
+	go engine.marketPersistenceWorker()
 	return engine
 }
 
@@ -258,6 +259,8 @@ func (e *Engine) GetOrCreateEnricher(pm *proxy.Manager, domain string, proxyKey 
 		// empty must not keep a direct client.
 		s.pool.RequireProxy()
 		s.pool.sharedAdmission = &e.freeProxyAdmission
+		s.hedgeDelay = max(s.hedgeDelay, freeSellerHedgeDelay)
+		s.hedgeBudget = newHedgeBudget(freeSellerHedgeRatio, freeSellerHedgeBurst)
 	}
 	configureSellerClientPool(s.pool, proxyLabel)
 	s.configureCacheTTLs(e.workerPolicySnapshot())
@@ -567,6 +570,7 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 	var enricher *SellerEnricher
 	if e.fetcher.RequiresNetwork() && (e.workerPolicySnapshot().EnrichSellerInfo || requiresSellerEnrichment(m)) {
 		enricher = e.GetOrCreateEnricher(pm, domain, proxyKey, trafficRecorder, proxySource)
+		enricher.Prewarm()
 	}
 
 	monitorQueries := parseMonitorQueries(m.Query)
@@ -591,8 +595,6 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 	baselinesLoaded := false
 	var totalErrors int64
 	localSeen := make(map[int64]time.Time, 128)
-	priceWindow := e.market.acquire(m)
-	defer e.market.release(m.ID, priceWindow)
 	waitingForProxy := initialProxyWait
 	proxyRecoverySuccesses := 0
 	proxyRecoveryStartedAt := time.Time{}
@@ -745,6 +747,8 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 				m.NotificationsEnabled = updated.NotificationsEnabled
 				m.DedupeMonitorAlerts = updated.DedupeMonitorAlerts
 				m.MarketSignalsEnabled = updated.MarketSignalsEnabled
+				m.MinDealPercent = updated.MinDealPercent
+				m.AlertWithoutEstimate = updated.AlertWithoutEstimate
 				m.AllowedCountries = updated.AllowedCountries
 				m.Status = updated.Status
 				m.ProxyGroupLimitBytes = updated.ProxyGroupLimitBytes
@@ -974,9 +978,10 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 		}
 
 		items, titleBlockedCount := filterTitleOnlyItems(result.items, m.Query, m.TitleOnly)
-		// Every successful page feeds the comparable-price window, including
-		// the muted baseline, so estimates are ready before the first match.
-		e.market.observe(priceWindow, items, time.Now())
+		// Every page without a price limit feeds the comparable listings,
+		// including the muted baseline, so estimates are ready early.
+		e.observeMarketPage(m, items, time.Now())
+		e.maybeFetchMarketReference(m, monitorQueries[queryIndex], pool, domain, pacer)
 		if titleBlockedCount > 0 && (checks <= 3 || checks%100 == 0) {
 			log.Printf("[%d] skipped %d items because their titles did not match the query", m.ID, titleBlockedCount)
 		}
@@ -1091,6 +1096,7 @@ func (e *Engine) MonitorTask(ctx context.Context, m model.Monitor) {
 		delivered := 0
 		for _, item := range alertItems {
 			if e.handleDetectedItem(ctx, m, item, "canonical", proxySource, enricher) {
+				e.maybeLookupProduct(m, item, proxySource, pool, domain, pacer)
 				delivered++
 			}
 		}
@@ -1196,6 +1202,9 @@ func (e *Engine) handleDetectedItem(ctx context.Context, monitor model.Monitor, 
 		strictSellerGate,
 		e.monitorNotificationsEnabled(monitor),
 	)
+	if alertAfterEnrich && !dealAlertAllowed(monitor, item) {
+		alertAfterEnrich = false
+	}
 	e.enqueueItem(enrichmentJob{
 		ctx: ctx, item: item, vintedItem: vintedItem, monitor: monitor, proxySource: proxySource,
 		enricher: enricher, publishUpdate: !strictSellerGate,

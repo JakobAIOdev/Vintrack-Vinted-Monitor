@@ -34,7 +34,17 @@ const items = [
         market_p25_minor: BigInt(3800),
         market_p75_minor: BigInt(5200),
         market_sample_size: 18,
-        market_scope: "similar",
+        market_confidence: "high",
+        market_deal: false,
+        market_comparables: [
+            {
+                id: 990101,
+                title: "Nike Dunk Low Panda",
+                price_minor: 4500,
+                condition: "Sehr gut",
+                url: "https://www.vinted.de/items/990101-nike-dunk-low",
+            },
+        ],
         risk_signals: ["far_below_market"],
     },
     {

@@ -39,6 +39,8 @@ import {
 import { touchDashboardActivity } from "@/lib/dashboard-activity";
 import { normalizeSizeIdsForRegion } from "@/lib/sizes.server";
 import { normalizeVintedExtraParams } from "@/lib/vinted-url";
+import { normalizeDealAlertRule, type DealAlertRule } from "@/lib/deal-alert";
+import type { Prisma } from "@prisma/client";
 
 function normalizeSellerQualityFilter(formData: FormData) {
     const rawRating = String(formData.get("min_seller_rating") ?? "").trim();
@@ -84,14 +86,26 @@ function normalizeSellerQualityFilter(formData: FormData) {
     return { minSellerRating, minSellerRatingCount };
 }
 
+/** The deal rule needs market prices, which are an account-wide opt-in. */
+async function enableMarketSignalsForRule(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    rule: DealAlertRule,
+) {
+    if (rule.minDealPercent === null) return;
+    await tx.user.update({
+        where: { id: userId },
+        data: { market_signals_enabled: true },
+    });
+}
+
 const MONITOR_CREATION_MAINTENANCE_MESSAGE =
     "Monitor creation is paused while Vintrack is undergoing maintenance.";
 
 async function isFreeProxyPoolAvailable(region: string) {
     const health = await getFreeProxyPoolHealth();
     return (
-        health.enabled &&
-        Boolean(health.regions[region.trim().toLowerCase()])
+        health.enabled && Boolean(health.regions[region.trim().toLowerCase()])
     );
 }
 
@@ -158,10 +172,7 @@ export type CreateMonitorResult =
           started: boolean;
           activeLimit: number | null;
           pauseReason:
-              | "active-limit"
-              | "free-proxy-limit"
-              | "own-proxy-limit"
-              | null;
+              "active-limit" | "free-proxy-limit" | "own-proxy-limit" | null;
           rewardNotice: MonitorRewardNotice | null;
       }
     | { ok: false; message: string };
@@ -206,6 +217,7 @@ export async function createMonitor(
         (formData.get("allowed_countries") as string) || null;
     const { minSellerRating, minSellerRatingCount } =
         normalizeSellerQualityFilter(formData);
+    const dealRule = normalizeDealAlertRule(formData);
     const discordWebhook = (formData.get("discord_webhook") as string) || null;
     const wantsTelegramActive = formData.get("telegram_active") === "true";
     const proxyGroupRaw = formData.get("proxy_group_id") as string;
@@ -298,6 +310,8 @@ export async function createMonitor(
                 allowed_countries: allowedCountries || null,
                 min_seller_rating: minSellerRating,
                 min_seller_rating_count: minSellerRatingCount,
+                min_deal_percent: dealRule.minDealPercent,
+                alert_without_estimate: dealRule.alertWithoutEstimate,
                 discord_webhook: urlToSave,
                 telegram_active: Boolean(telegramConnection),
                 proxy_group_id: proxyGroupId,
@@ -308,6 +322,7 @@ export async function createMonitor(
         });
 
         await rememberDiscordWebhook(tx, userId, urlToSave, normalizedName);
+        await enableMarketSignalsForRule(tx, userId, dealRule);
 
         await tx.user.update({
             where: { id: userId },
@@ -822,6 +837,7 @@ export async function updateMonitor(id: number, formData: FormData) {
         (formData.get("allowed_countries") as string) || null;
     const { minSellerRating, minSellerRatingCount } =
         normalizeSellerQualityFilter(formData);
+    const dealRule = normalizeDealAlertRule(formData);
     const returnTo = (formData.get("return_to") as string) || "detail";
     const discordWebhook = (formData.get("discord_webhook") as string) || null;
     const wantsTelegramActive = formData.get("telegram_active") === "true";
@@ -942,6 +958,8 @@ export async function updateMonitor(id: number, formData: FormData) {
                     allowed_countries: allowedCountries || null,
                     min_seller_rating: minSellerRating,
                     min_seller_rating_count: minSellerRatingCount,
+                    min_deal_percent: dealRule.minDealPercent,
+                    alert_without_estimate: dealRule.alertWithoutEstimate,
                     discord_webhook: urlToSave,
                     proxy_group_id: proxyGroupId,
                     proxy_source: proxySource,
@@ -953,6 +971,7 @@ export async function updateMonitor(id: number, formData: FormData) {
                 },
             });
             await rememberDiscordWebhook(tx, userId, urlToSave, normalizedName);
+            await enableMarketSignalsForRule(tx, userId, dealRule);
             return pauseForOwnProxyLimit
                 ? "own-proxy-limit"
                 : pauseForFreeProxyLimit
@@ -1025,6 +1044,7 @@ export async function updateMonitorAndReturn(
         (formData.get("allowed_countries") as string) || null;
     const { minSellerRating, minSellerRatingCount } =
         normalizeSellerQualityFilter(formData);
+    const dealRule = normalizeDealAlertRule(formData);
     const returnTo = (formData.get("return_to") as string) || "detail";
     const discordWebhook = (formData.get("discord_webhook") as string) || null;
     const wantsTelegramActive = formData.get("telegram_active") === "true";
@@ -1156,6 +1176,8 @@ export async function updateMonitorAndReturn(
                 allowed_countries: allowedCountries || null,
                 min_seller_rating: minSellerRating,
                 min_seller_rating_count: minSellerRatingCount,
+                min_deal_percent: dealRule.minDealPercent,
+                alert_without_estimate: dealRule.alertWithoutEstimate,
                 discord_webhook: urlToSave,
                 proxy_group_id: proxyGroupId,
                 proxy_source: proxySource,
@@ -1167,6 +1189,7 @@ export async function updateMonitorAndReturn(
             },
         });
         await rememberDiscordWebhook(tx, userId, urlToSave, normalizedName);
+        await enableMarketSignalsForRule(tx, userId, dealRule);
         if (rewardNotice) {
             await registerRewardPromptReached(
                 userId,

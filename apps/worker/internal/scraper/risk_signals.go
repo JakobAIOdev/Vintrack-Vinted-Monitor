@@ -1,9 +1,11 @@
 package scraper
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
+	"vintrack-worker/internal/market"
 	"vintrack-worker/internal/model"
 )
 
@@ -30,38 +32,72 @@ var negationTerms = map[string]struct{}{
 }
 
 const (
-	farBelowMarketPercent        = 45   // price at most 45 % of the median
-	newSellerLowPricePercent     = 70   // price at most 70 % of the median
-	newSellerMaxRatings          = 3    // fewer reviews than this counts as new
-	riskMarketMinimumMedianMinor = 2000 // ignore cheap items, e.g. below 20 EUR
+	fraudProneDiscountPercent    = 20
+	newSellerLowPricePercent     = 70 // price at most 70 % of the median
+	newSellerMaxRatings          = 3  // fewer reviews than this counts as new
+	riskMarketMinimumMedianEuros = 20 // ignore cheap items
 )
 
-func evaluateRiskSignals(item model.Item, description string) []string {
+// Licensed fan shirts and Maison Margiela's Replica line use the word for
+// genuine products.
+var genuineReplicaWords = map[string]struct{}{
+	"margiela": {}, "mm6": {}, "jersey": {}, "shirt": {}, "tshirt": {}, "trikot": {}, "kit": {}, "maillot": {},
+	"maglia": {}, "camiseta": {}, "koszulka": {}, "helmet": {}, "ball": {},
+}
+
+// evaluateRiskSignals reads the title, the price and, once known, the seller.
+// Vinted's catalog carries no description. Price hints need a comparison with
+// the same product: far below merely similar items is nothing unusual.
+func evaluateRiskSignals(item model.Item) []string {
 	var signals []string
-	if mentionsReplicaTerms(item.Title) || mentionsReplicaTerms(description) {
+	if mentionsReplicaTerms(item.Title, item.Brand) {
 		signals = append(signals, model.RiskSignalReplicaKeywords)
 	}
-	if market := item.MarketEstimate; market != nil && item.PriceMinor > 0 &&
-		market.Scope != model.MarketScopeSearch && market.MedianMinor >= riskMarketMinimumMedianMinor {
-		if item.PriceMinor*100 <= market.MedianMinor*farBelowMarketPercent {
-			signals = append(signals, model.RiskSignalFarBelowMarket)
-		}
-		if item.SellerRatingAvailable && item.SellerRatingCount < newSellerMaxRatings &&
-			item.PriceMinor*100 <= market.MedianMinor*newSellerLowPricePercent {
-			signals = append(signals, model.RiskSignalNewSellerLowPrice)
-		}
+	listing := market.Listing{Title: item.Title, Brand: item.Brand, Size: item.Size, PriceMinor: item.PriceMinor, Currency: item.Currency}
+	if item.PriceMinor > 0 && market.ImplausiblyCheap(listing) {
+		signals = append(signals, model.RiskSignalImplausiblePrice)
+	}
+	if !model.MarketReliable(item) || item.PriceMinor <= 0 || item.MedianMinor < market.FromEuros(riskMarketMinimumMedianEuros, item.Currency) {
+		return signals
+	}
+	delta, _ := model.MarketDeltaPercent(item)
+	switch {
+	case market.Suspicious(item.PriceMinor, item.MedianMinor):
+		signals = append(signals, model.RiskSignalFarBelowMarket)
+	case delta <= -fraudProneDiscountPercent && market.FraudProne(item.Title, item.Brand):
+		signals = append(signals, model.RiskSignalFraudProne)
+	}
+	if item.SellerRatingAvailable && item.SellerRatingCount < newSellerMaxRatings &&
+		item.PriceMinor*100 <= item.MedianMinor*newSellerLowPricePercent {
+		signals = append(signals, model.RiskSignalNewSellerLowPrice)
 	}
 	return signals
 }
 
-func mentionsReplicaTerms(text string) bool {
-	if text == "" {
+// applyRiskSignals sets the hints and withdraws the deal label from a listing
+// that has any: "good price" and "check this first" must not appear together.
+func applyRiskSignals(item *model.Item) {
+	item.RiskSignals = evaluateRiskSignals(*item)
+	if len(item.RiskSignals) > 0 && item.MarketEstimate != nil && item.Deal {
+		// Copy: the estimate may already be shared with a published item.
+		estimate := *item.MarketEstimate
+		estimate.Deal = false
+		item.MarketEstimate = &estimate
+	}
+}
+
+func mentionsReplicaTerms(title, brand string) bool {
+	if title == "" {
 		return false
 	}
-	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+	words := strings.FieldsFunc(strings.ToLower(title+" | "+brand), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != ':'
 	})
+	genuine := slices.ContainsFunc(words, func(word string) bool { _, ok := genuineReplicaWords[word]; return ok })
 	for index, word := range words {
+		if genuine && strings.HasPrefix(word, "replica") {
+			continue
+		}
 		if _, ok := replicaTerms[strings.Trim(word, ":")]; !ok {
 			continue
 		}

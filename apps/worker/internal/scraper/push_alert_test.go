@@ -54,6 +54,23 @@ func TestDeliverPushSucceedsWhenAnyDeviceAccepts(t *testing.T) {
 	}
 }
 
+func TestPushMessageShowsMarketVerdictAndRisk(t *testing.T) {
+	item := model.Item{
+		ID: 1, Title: "Nike Dunk", Price: "34 EUR", PriceMinor: 3400, Currency: "EUR", URL: "https://www.vinted.de/items/1",
+		MarketEstimate: &model.MarketEstimate{MedianMinor: 5000, P25Minor: 4200, P75Minor: 6000, SampleSize: 9, Confidence: "high", Deal: true},
+	}
+	body := func() string {
+		return pushMessageFor(model.AlertDelivery{Payload: model.AlertNotificationPayload{Item: &item}}).Body
+	}
+	if got := body(); !strings.Contains(got, "Deal: 32% below market") {
+		t.Fatalf("body = %q", got)
+	}
+	item.Deal, item.RiskSignals = false, []string{model.RiskSignalNewSellerLowPrice}
+	if got := body(); !strings.Contains(got, "Check first: 32% below market · ⚠️ New seller") {
+		t.Fatalf("body = %q", got)
+	}
+}
+
 func TestDeliverPushRetriesWhenNoDeviceAcceptedYet(t *testing.T) {
 	store := &fakePushDevices{}
 	result := deliverPush(context.Background(), devices(1, 2), resultsByID(map[int64]webpush.Result{

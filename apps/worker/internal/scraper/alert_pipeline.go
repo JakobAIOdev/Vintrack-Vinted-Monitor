@@ -41,11 +41,9 @@ type enrichmentJob struct {
 }
 
 func sellerHedgeAllowed(job enrichmentJob) bool {
-	// Public proxies are already shared by catalog traffic. Hedging seller
-	// lookups through them doubles request pressure precisely when the pool is
-	// slow or rate-limited, which turns a short slowdown into a 429/timeout
-	// storm. Private/server proxy groups retain the latency hedge.
-	return !job.backgroundOnly && job.proxySource != "free"
+	// Shared public exits hedge too, but later and within a budget owned by
+	// their enricher, so a slow pool cannot turn into a 429/timeout storm.
+	return !job.backgroundOnly
 }
 
 // persistsPastDeadline reports whether a claimed job must still be saved when
@@ -620,7 +618,7 @@ func (e *Engine) enrichAndPersist(job enrichmentJob) {
 		job.item.SellerRatingAvailable = info.RatingAvailable
 		// Seller history can add a risk hint the catalog page could not.
 		if job.monitor.MarketSignalsEnabled {
-			job.item.RiskSignals = evaluateRiskSignals(job.item, job.vintedItem.Description)
+			applyRiskSignals(&job.item)
 		}
 	}
 

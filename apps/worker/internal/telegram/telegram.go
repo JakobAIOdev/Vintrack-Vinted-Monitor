@@ -547,8 +547,8 @@ func compactItemText(item model.Item, monitorName string) string {
 	if len(sellerDetails) > 0 {
 		lines = append(lines, strings.Join(sellerDetails, " • "))
 	}
-	if label := model.MarketDeltaLabel(item); label != "" {
-		lines = append(lines, fmt.Sprintf("📊 %s (median %s)", escape(label), escape(model.FormatMinor(item.MedianMinor, item.Currency))))
+	if market := model.MarketCompact(item); market != "" {
+		lines = append(lines, "📊 "+escape(market))
 	}
 	if risks := model.RiskSummary(item); risks != "" {
 		lines = append(lines, fmt.Sprintf("⚠️ %s", escape(risks)))
