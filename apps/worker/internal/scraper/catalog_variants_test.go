@@ -31,10 +31,12 @@ func TestEquivalentCatalogURLsKeepTheSearch(t *testing.T) {
 		lowest  float64
 		highest float64
 	}{
-		{"no filters", variantMonitor("", "", 0, 0), 24, 1_000_000, 1_000_001},
-		{"text and minimum price", variantMonitor("ralph lauren", "", 10, 0), 24, 1_000_000, 1_000_001},
+		{"no filters", variantMonitor("", "", 0, 0), 24, 1_000_000, 1_000_023},
+		{"text and minimum price", variantMonitor("ralph lauren", "", 10, 0), 24, 1_000_000, 1_000_023},
 		{"only a maximum price", variantMonitor("", "", 0, 150), 24, 150, 150.25},
 		{"both prices", variantMonitor("", "88", 10, 150), 24, 150, 150.25},
+		{"largest maximum in cents", variantMonitor("", "", 0, 99_999), 24, 99_999, 99_999.25},
+		{"large maximum price", variantMonitor("", "", 0, 250_000), 24, 250_000, 250_023},
 		{"switched off", variantMonitor("nike", "", 10, 150), 1, 0, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -44,6 +46,7 @@ func TestEquivalentCatalogURLsKeepTheSearch(t *testing.T) {
 				t.Fatalf("got %d spellings, want %d starting with the original", len(urls), test.limit)
 			}
 			seen := map[string]bool{base: true}
+			bounds := map[float32]bool{}
 			for _, raw := range urls[1:] {
 				if seen[raw] {
 					t.Fatalf("duplicate spelling %s", raw)
@@ -57,6 +60,12 @@ func TestEquivalentCatalogURLsKeepTheSearch(t *testing.T) {
 				if err != nil || maximum <= test.lowest || maximum > test.highest {
 					t.Fatalf("upper price bound %v (%v) in %s", maximum, err, raw)
 				}
+				// Vinted rounds the bound to a 32-bit float before it looks for a
+				// stored result, so different text alone is not enough.
+				if bounds[float32(maximum)] || float32(maximum) == float32(test.lowest) {
+					t.Fatalf("Vinted reads %s like an earlier spelling", raw)
+				}
+				bounds[float32(maximum)] = true
 				if withoutMaximumPrice(t, raw) != withoutMaximumPrice(t, base) {
 					t.Fatalf("%s is a different search than %s", raw, base)
 				}

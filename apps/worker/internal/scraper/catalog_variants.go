@@ -31,6 +31,9 @@ const (
 	catalogVariantsReducedPause = 15 * time.Minute
 	// An upper price bound that excludes no listing.
 	catalogUnlimitedPrice = 1_000_000
+	// Vinted keeps price bounds as 32-bit floats. From here on they are too
+	// coarse for cents, and several spellings would share one stored result.
+	catalogWholePriceSteps = 100_000
 )
 
 // catalogVariants is a set of equivalent spellings of one search. Each spelling
@@ -103,9 +106,9 @@ func catalogRefused(attempts []catalogFetchAttempt) bool {
 }
 
 // equivalentCatalogURLs returns limit spellings of the same search, starting
-// with the unchanged one. They differ only in the upper price bound, which Vinted
-// reads to the cent. A search without one gets a bound that excludes nothing. An
-// existing bound is raised by a few cents, and withinMaximumPrice removes the
+// with the unchanged one. They differ only in the upper price bound. A search
+// without one gets a bound that excludes nothing. An existing bound is raised by
+// a few cents, or whole units if it is large, and withinMaximumPrice removes the
 // listings between the two.
 func equivalentCatalogURLs(catalogURL string, limit int) []string {
 	urls := []string{catalogURL}
@@ -122,7 +125,11 @@ func equivalentCatalogURLs(catalogURL string, limit int) []string {
 		maximum = catalogUnlimitedPrice
 	}
 	for step := 1; step < limit; step++ {
-		params.Set("price_to", fmt.Sprintf("%d.%02d", maximum, step))
+		if maximum >= catalogWholePriceSteps {
+			params.Set("price_to", strconv.Itoa(maximum+step))
+		} else {
+			params.Set("price_to", fmt.Sprintf("%d.%02d", maximum, step))
+		}
 		parsed.RawQuery = params.Encode()
 		urls = append(urls, parsed.String())
 	}

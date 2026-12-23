@@ -33,8 +33,14 @@ export const CHANGELOG: readonly ChangelogRelease[] = [
         id: "2.14.2",
         versions: "v2.14.2",
         date: "2026-12-23",
-        title: "Know when alerts can't reach you",
+        title: "Faster finds and clearer alert problems",
         items: [
+            {
+                kind: "fixed",
+                title: "Faster finds without a maximum price",
+                description:
+                    "Monitors without a maximum price still waited longer than others for new listings. They now get fresh results just as often.",
+            },
             {
                 kind: "improved",
                 title: "A notice when your webhook or chat is gone",
