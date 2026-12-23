@@ -86,6 +86,7 @@ import {
     type BulkMonitorUpdateInput,
 } from "@/actions/dashboard-actions";
 import { testDiscordWebhook } from "@/actions/monitor";
+import { DeadDestinationNotice } from "@/components/monitors/dead-destination-notice";
 import {
     updateDiscordMessageStyle,
     updateMarketSignals,
@@ -161,6 +162,9 @@ export type Monitor = {
     discord_webhook: string | null;
     webhook_active: boolean;
     telegram_active: boolean;
+    /** Vintrack switched the channel off because its target is gone. */
+    webhook_disabled: boolean;
+    telegram_disabled: boolean;
     push_active: boolean;
     notifications_enabled: boolean;
     proxy_source: string;
@@ -648,6 +652,17 @@ export function DashboardClient({
         telegramConnectCode,
     ]);
 
+    const changeWebhookInput = (value: string) => {
+        setWebhookInput(value);
+        // A replacement for a dead webhook is meant to be used right away.
+        if (
+            selectedMonitor?.webhook_disabled &&
+            value.trim() !== selectedMonitor.discord_webhook
+        ) {
+            setIsWebhookActive(true);
+        }
+    };
+
     const openWebhookDialog = (monitor: Monitor) => {
         setSelectedMonitor(monitor);
         setWebhookInput(monitor.discord_webhook || "");
@@ -822,6 +837,10 @@ export function DashboardClient({
                     return {
                         ...monitor,
                         ...updated,
+                        webhook_disabled:
+                            monitor.webhook_disabled && !input.discord,
+                        telegram_disabled:
+                            monitor.telegram_disabled && !input.telegram,
                         quiet_hours_mode:
                             updated.quiet_hours_mode === "slow"
                                 ? "slow"
@@ -1154,6 +1173,7 @@ export function DashboardClient({
                           ...m,
                           discord_webhook: webhookInput.trim() || null,
                           webhook_active: webhookActive,
+                          webhook_disabled: false,
                       }
                     : m,
             ),
@@ -1164,6 +1184,7 @@ export function DashboardClient({
                       ...monitor,
                       discord_webhook: webhookInput.trim() || null,
                       webhook_active: webhookActive,
+                      webhook_disabled: false,
                   }
                 : monitor,
         );
@@ -1204,12 +1225,22 @@ export function DashboardClient({
         setIsWebhookActive(checked);
         setIsUpdatingWebhookStatus(true);
         setSelectedMonitor((monitor) =>
-            monitor ? { ...monitor, webhook_active: checked } : monitor,
+            monitor
+                ? {
+                      ...monitor,
+                      webhook_active: checked,
+                      webhook_disabled: false,
+                  }
+                : monitor,
         );
         setMonitors((prev) =>
             prev.map((monitor) =>
                 monitor.id === monitorId
-                    ? { ...monitor, webhook_active: checked }
+                    ? {
+                          ...monitor,
+                          webhook_active: checked,
+                          webhook_disabled: false,
+                      }
                     : monitor,
             ),
         );
@@ -2048,6 +2079,19 @@ export function DashboardClient({
                                             </button>
                                         </div>
                                     </div>
+
+                                    <DeadDestinationNotice
+                                        discord={
+                                            m.webhook_disabled &&
+                                            !m.webhook_active
+                                        }
+                                        telegram={
+                                            m.telegram_disabled &&
+                                            !m.telegram_active
+                                        }
+                                        onFix={() => openWebhookDialog(m)}
+                                        className="border-t border-amber-500/25 bg-amber-500/[0.06] px-3 py-2.5"
+                                    />
 
                                     <div className="border-border/60 bg-muted/10 flex flex-wrap items-center gap-2 border-t px-3 py-2.5">
                                         <div className="inline-flex max-w-full flex-wrap items-center gap-x-3 gap-y-1">
@@ -2958,6 +3002,18 @@ export function DashboardClient({
                             </div>
                         )}
 
+                        <DeadDestinationNotice
+                            discord={Boolean(
+                                selectedMonitor?.webhook_disabled &&
+                                !selectedMonitor.webhook_active,
+                            )}
+                            telegram={Boolean(
+                                selectedMonitor?.telegram_disabled &&
+                                !selectedMonitor.telegram_active,
+                            )}
+                            className="rounded-lg border border-amber-500/25 bg-amber-500/[0.06] p-3"
+                        />
+
                         <div className="border-border/80 bg-muted/25 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2">
                             <p className="text-muted-foreground text-[12px]">
                                 Message styles are account-wide and can be
@@ -2984,7 +3040,7 @@ export function DashboardClient({
                             <SavedDiscordWebhookSelect
                                 key={selectedMonitor?.id}
                                 value={webhookInput}
-                                onChange={setWebhookInput}
+                                onChange={changeWebhookInput}
                             />
                             <div className="flex gap-2">
                                 <Input
@@ -2992,7 +3048,7 @@ export function DashboardClient({
                                     placeholder="https://discord.com/api/webhooks/"
                                     value={webhookInput}
                                     onChange={(e) =>
-                                        setWebhookInput(e.target.value)
+                                        changeWebhookInput(e.target.value)
                                     }
                                     className="flex-1"
                                 />
@@ -3058,6 +3114,7 @@ export function DashboardClient({
                                                 ? {
                                                       ...monitor,
                                                       telegram_active: checked,
+                                                      telegram_disabled: false,
                                                   }
                                                 : monitor,
                                         );
@@ -3069,6 +3126,7 @@ export function DashboardClient({
                                                           ...m,
                                                           telegram_active:
                                                               checked,
+                                                          telegram_disabled: false,
                                                       }
                                                     : m,
                                             ),

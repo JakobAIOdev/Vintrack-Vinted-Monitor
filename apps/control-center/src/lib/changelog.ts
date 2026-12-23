@@ -30,6 +30,20 @@ export type ChangelogRelease = {
 // going wrong, never internal refactors, CI or infrastructure work.
 export const CHANGELOG: readonly ChangelogRelease[] = [
     {
+        id: "2.14.2",
+        versions: "v2.14.2",
+        date: "2026-12-23",
+        title: "Know when alerts can't reach you",
+        items: [
+            {
+                kind: "improved",
+                title: "A notice when your webhook or chat is gone",
+                description:
+                    "If your Discord webhook was deleted or your Telegram chat can't be reached, Vintrack turns that channel off and tells you on the monitor or Price Watch. Everything else keeps running.",
+            },
+        ],
+    },
+    {
         id: "2.13.1",
         versions: "v2.13.1",
         date: "2026-12-23",

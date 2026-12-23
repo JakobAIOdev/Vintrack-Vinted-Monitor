@@ -221,8 +221,24 @@ func (e *Engine) processAlertDelivery(ctx context.Context, delivery model.AlertD
 	if result.Retryable && delivery.AttemptCount >= maximumAlertDeliveryAttempts {
 		detail = "maximum delivery attempts reached: " + detail
 	}
-	_, err := e.db.FailAlertDelivery(ctx, delivery, reason, detail)
+	recorded, err := e.db.FailAlertDelivery(ctx, delivery, reason, detail)
+	if err == nil && recorded && reason == "invalid_destination" {
+		e.disableDeadAlertDestination(ctx, delivery)
+	}
 	return err
+}
+
+// The delivery itself is already settled, so a failure here is only logged; the
+// next rejected alert tries again.
+func (e *Engine) disableDeadAlertDestination(ctx context.Context, delivery model.AlertDelivery) {
+	disabled, err := e.db.DisableDeadAlertDestination(ctx, delivery)
+	if err != nil {
+		log.Printf("disable dead %s destination: %v", delivery.Channel, err)
+		return
+	}
+	if disabled > 0 {
+		log.Printf("%s destination no longer exists; channel switched off on %d monitors and price watches", delivery.Channel, disabled)
+	}
 }
 
 func sendAlertDeliveryAttempt(ctx context.Context, delivery model.AlertDelivery) model.AlertDeliveryResult {

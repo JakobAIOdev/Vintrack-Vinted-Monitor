@@ -64,6 +64,10 @@ export default async function PriceWatchesPage({
         discordWebhook: watch.discord_webhook ?? "",
         webhookActive: watch.webhook_active,
         telegramActive: watch.telegram_active,
+        discordDead:
+            watch.webhook_disabled_at !== null && !watch.webhook_active,
+        telegramDead:
+            watch.telegram_disabled_at !== null && !watch.telegram_active,
         pushActive: watch.push_active,
         initialPriceMinor: serializePriceMinor(watch.initial_price_minor),
         armedAt: watch.armed_at?.toISOString() ?? null,

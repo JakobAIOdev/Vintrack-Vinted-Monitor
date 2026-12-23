@@ -107,3 +107,81 @@ test("remembers a webhook after its monitor is deleted and keeps destinations pr
         await db.user.delete({ where: { id: otherUserId } });
     }
 });
+
+test("explains a channel Vintrack turned off and re-enables it with a new webhook", async ({
+    page,
+}, testInfo) => {
+    const suffix = `${testInfo.project.name}_${Date.now()}`;
+    const deadUrl = `https://discord.com/api/webhooks/123456789012345678/dead_${suffix}`;
+    const newUrl = `https://discord.com/api/webhooks/123456789012345679/new_${suffix}`;
+    const monitor = await db.monitors.create({
+        data: {
+            userId,
+            name: `Dead webhook ${suffix}`,
+            query: "synthetic",
+            status: "paused",
+            discord_webhook: deadUrl,
+            webhook_active: false,
+            webhook_disabled_at: new Date(),
+        },
+    });
+    const state = () =>
+        db.monitors.findUniqueOrThrow({
+            where: { id: monitor.id },
+            select: {
+                discord_webhook: true,
+                webhook_active: true,
+                webhook_disabled_at: true,
+            },
+        });
+
+    try {
+        // Saving unrelated fields must not switch the dead webhook back on.
+        await page.goto(`/monitors/${monitor.id}/edit`);
+        await page.getByRole("button", { name: /^Save/ }).first().click();
+        await page.waitForURL((url) => !url.pathname.endsWith("/edit"));
+        expect(await state()).toMatchObject({
+            webhook_active: false,
+            webhook_disabled_at: expect.any(Date),
+        });
+
+        await page.goto("/monitors");
+        const notice = page
+            .locator('#dashboard-content [data-slot="card"]')
+            .filter({ hasText: monitor.name })
+            .getByTestId("dead-destination-notice");
+        await expect(notice).toContainText("this webhook no longer exists");
+        await expect(notice).not.toContainText("Telegram");
+        expect(
+            await page.evaluate(
+                () => document.documentElement.scrollWidth <= window.innerWidth,
+            ),
+        ).toBe(true);
+        // The card can still be replaced while the page streams in.
+        await expect(() =>
+            notice.scrollIntoViewIfNeeded({ timeout: 1_000 }),
+        ).toPass();
+        await page.screenshot({ path: testInfo.outputPath("notice.png") });
+
+        await notice.getByRole("button", { name: "Fix notifications" }).click();
+        const dialog = page.getByRole("dialog", { name: "Notifications" });
+        await expect(dialog.getByLabel("Enable Discord")).not.toBeChecked();
+        await dialog.getByLabel("Discord Webhook URL").fill(newUrl);
+        await expect(dialog.getByLabel("Enable Discord")).toBeChecked();
+        await dialog
+            .getByRole("button", { name: "Save", exact: false })
+            .last()
+            .click();
+        await expect(notice).toHaveCount(0);
+        await expect.poll(state).toEqual({
+            discord_webhook: newUrl,
+            webhook_active: true,
+            webhook_disabled_at: null,
+        });
+    } finally {
+        await db.monitors.deleteMany({ where: { id: monitor.id } });
+        await db.discord_webhooks.deleteMany({
+            where: { userId, url: { in: [deadUrl, newUrl] } },
+        });
+    }
+});

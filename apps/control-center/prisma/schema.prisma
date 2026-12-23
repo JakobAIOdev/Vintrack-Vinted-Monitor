@@ -302,6 +302,8 @@ model monitors {
   discord_webhook          String?
   webhook_active           Boolean   @default(true)
   telegram_active          Boolean   @default(false)
+  webhook_disabled_at      DateTime? @db.Timestamp(6)
+  telegram_disabled_at     DateTime? @db.Timestamp(6)
   push_active              Boolean   @default(true)
   notifications_enabled    Boolean   @default(true)
 
@@ -876,6 +878,8 @@ model price_watches {
   discord_webhook       String?               @db.Text
   webhook_active        Boolean               @default(false)
   telegram_active       Boolean               @default(false)
+  webhook_disabled_at   DateTime?             @db.Timestamp(6)
+  telegram_disabled_at  DateTime?             @db.Timestamp(6)
   push_active           Boolean               @default(true)
   initial_price_minor   BigInt?
   armed_at              DateTime?             @db.Timestamp(6)

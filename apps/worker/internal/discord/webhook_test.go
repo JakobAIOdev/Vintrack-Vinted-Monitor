@@ -155,6 +155,16 @@ func TestSendPayloadAttemptClassifiesMissingWebhookAsTerminal(t *testing.T) {
 	}
 }
 
+func TestSendPayloadAttemptDoesNotTreatForbiddenAsDeadWebhook(t *testing.T) {
+	url := withDiscordServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	})
+	result := SendPayloadAttempt(context.Background(), url, map[string]string{"content": "test"})
+	if result.Success || result.Retryable || result.ReasonCode != "provider_rejected" {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+}
+
 func TestBuildItemWebhookPayloadUsesStructuredEmbedAndGallery(t *testing.T) {
 	t.Setenv("APP_PUBLIC_URL", "http://localhost:3000")
 	foundAt := time.Unix(1_720_000_000, 0).UTC()

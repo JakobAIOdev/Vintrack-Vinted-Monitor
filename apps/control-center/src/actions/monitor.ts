@@ -1120,9 +1120,21 @@ export async function updateMonitorAndReturn(
     const updateResult = await withMonitorActivationLock(userId, async (tx) => {
         const currentMonitor = await tx.monitors.findFirst({
             where: { id, userId },
-            select: { status: true, proxy_source: true },
+            select: {
+                status: true,
+                proxy_source: true,
+                discord_webhook: true,
+                webhook_active: true,
+                webhook_disabled_at: true,
+            },
         });
         if (!currentMonitor) throw new Error("Monitor not found");
+        // Saving other fields must not switch a webhook back on that Vintrack
+        // turned off because Discord no longer knows it.
+        const webhookStillDead =
+            !currentMonitor.webhook_active &&
+            currentMonitor.webhook_disabled_at !== null &&
+            currentMonitor.discord_webhook === urlToSave;
 
         let pauseForFreeProxyLimit = false;
         let pauseForOwnProxyLimit = false;
@@ -1193,8 +1205,14 @@ export async function updateMonitorAndReturn(
                 discord_webhook: urlToSave,
                 proxy_group_id: proxyGroupId,
                 proxy_source: proxySource,
-                webhook_active: urlToSave ? true : false,
+                ...(webhookStillDead
+                    ? {}
+                    : {
+                          webhook_active: Boolean(urlToSave),
+                          webhook_disabled_at: null,
+                      }),
                 telegram_active: Boolean(telegramConnection),
+                ...(telegramConnection ? { telegram_disabled_at: null } : {}),
                 ...(pauseForFreeProxyLimit || pauseForOwnProxyLimit
                     ? { status: "paused" }
                     : {}),

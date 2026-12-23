@@ -116,6 +116,8 @@ async function normalizeSettings(
             discord_webhook: discordWebhook || null,
             webhook_active: webhookActive,
             telegram_active: input.telegramActive,
+            webhook_disabled_at: null,
+            telegram_disabled_at: null,
             push_active: pushActive,
             poll_interval_seconds: input.pollIntervalSeconds,
         },

@@ -221,7 +221,9 @@ func SendPayloadAttempt(ctx context.Context, webhookURL string, payload interfac
 		return result
 	}
 	result.ReasonCode = "provider_rejected"
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusNotFound {
+	// 403 is not proof of a dead webhook: Discord also answers it when it blocks
+	// this server, and dead destinations get their channel switched off.
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound {
 		result.ReasonCode = "invalid_destination"
 	}
 	result.Detail = fmt.Sprintf("discord returned %d", resp.StatusCode)

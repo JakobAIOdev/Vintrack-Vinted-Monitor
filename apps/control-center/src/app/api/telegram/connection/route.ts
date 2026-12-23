@@ -44,7 +44,7 @@ export async function DELETE() {
     });
     await db.monitors.updateMany({
         where: { userId: session.user.id },
-        data: { telegram_active: false },
+        data: { telegram_active: false, telegram_disabled_at: null },
     });
 
     return NextResponse.json({ success: true });
