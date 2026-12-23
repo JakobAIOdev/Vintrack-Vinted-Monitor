@@ -16,14 +16,12 @@ export const FEATURE_KEYS = [
     "auto_messages",
     "checkout_links",
     "finance",
+    "market_signals",
 ] as const;
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 export type FeatureAccessReason =
-    | "user_disabled"
-    | "disabled"
-    | "role_denied"
-    | "dependency_disabled";
+    "user_disabled" | "disabled" | "role_denied" | "dependency_disabled";
 
 export type FeaturePolicy = {
     feature: FeatureKey;
@@ -69,6 +67,16 @@ export const FEATURE_DEFINITIONS: readonly FeatureDefinition[] = [
             "Track purchases, inventory, sales and expenses, with profit reports and CSV export.",
         disabledEffect:
             "Hides Finance and blocks its pages, actions and exports. Recorded finance data is kept.",
+        group: "Tracking",
+        dependencies: [],
+    },
+    {
+        key: "market_signals",
+        label: "Market Prices & Deal Alerts",
+        description:
+            "Let members turn on market price comparisons, risk hints and deal alerts. It stays off until a member switches it on.",
+        disabledEffect:
+            "Hides market prices, risk hints and the deal rule, and stops their extra Vinted lookups. Monitors keep running and alert on every match. Member settings are kept.",
         group: "Tracking",
         dependencies: [],
     },
@@ -211,7 +219,10 @@ export function isFeatureKey(value: string): value is FeatureKey {
 export function defaultFeaturePolicy(feature: FeatureKey): FeaturePolicy {
     return {
         feature,
-        enabled: feature !== "free_proxy_pool" && feature !== "relist_listings",
+        enabled:
+            feature !== "free_proxy_pool" &&
+            feature !== "relist_listings" &&
+            feature !== "market_signals",
         roles: { free: true, premium: true, admin: true },
         revision: 0,
         updatedAt: null,

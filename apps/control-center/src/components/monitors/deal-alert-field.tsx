@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useVintedAccount } from "@/components/account-provider";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -17,6 +18,7 @@ export function DealAlertField({
     defaultPercent?: number | null;
     defaultAlertWithoutEstimate?: boolean;
 }) {
+    const { marketSignalsAvailable } = useVintedAccount();
     const [enabled, setEnabled] = useState(defaultPercent !== null);
     const [percent, setPercent] = useState(
         defaultPercent ?? DEFAULT_DEAL_ALERT_PERCENT,
@@ -28,6 +30,7 @@ export function DealAlertField({
     const options = [...new Set([...DEAL_ALERT_PRESETS, percent])].sort(
         (a, b) => a - b,
     );
+    if (!marketSignalsAvailable) return null;
 
     return (
         <div

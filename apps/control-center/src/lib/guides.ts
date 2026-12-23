@@ -1,3 +1,5 @@
+import type { FeatureAccessResult, FeatureKey } from "./features";
+
 export const GUIDE_SLUGS = [
     "quick-start",
     "monitors",
@@ -10,6 +12,8 @@ export type GuideSlug = (typeof GUIDE_SLUGS)[number];
 export type GuidePlacement = "app" | "public";
 export type GuideArticle = {
     id: string;
+    /** Only shown in the app, to members who can use this feature. */
+    feature?: FeatureKey;
     title: string;
     summary: string;
     steps: { title: string; detail: string }[];
@@ -265,6 +269,7 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
             },
             {
                 id: "market-price-and-risk-hints",
+                feature: "market_signals",
                 title: "Read the market price and risk hints",
                 summary:
                     "New matches can show how their price compares with similar listings and whether something deserves a closer look.",
@@ -825,6 +830,16 @@ export const PUBLIC_GUIDE_PATHS = GUIDE_SLUGS.map(
 
 export function getGuideTopic(slug: string) {
     return GUIDE_TOPICS.find((topic) => topic.slug === slug);
+}
+
+/** Articles for a page; public pages pass no features. */
+export function visibleGuideArticles(
+    topic: GuideTopic,
+    features?: Record<FeatureKey, FeatureAccessResult>,
+) {
+    return topic.articles.filter(
+        ({ feature }) => !feature || features?.[feature].allowed,
+    );
 }
 
 export function guideHref(

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { PrismaClient } from "@prisma/client";
 
 async function installBrowserAlertMocks(page: Page) {
     await page.addInitScript(() => {
@@ -269,6 +270,75 @@ test.describe("dashboard feed", () => {
         await save();
         await openNotifications();
         await expect(ruleSwitch).toHaveAttribute("aria-checked", "false");
+    });
+
+    test("hides market prices and keeps the saved rule without access", async ({
+        page,
+    }, testInfo) => {
+        test.skip(
+            testInfo.project.name !== "chromium",
+            "Global feature policy mutation is covered once.",
+        );
+        const db = new PrismaClient();
+        const setPolicy = (allowed: boolean) =>
+            db.feature_policies.update({
+                where: { feature: "market_signals" },
+                data: { admin_enabled: allowed },
+            });
+        const rule = () =>
+            db.monitors.findUniqueOrThrow({
+                where: { id: 990001 },
+                select: { min_deal_percent: true },
+            });
+        try {
+            await db.monitors.update({
+                where: { id: 990001 },
+                data: { min_deal_percent: 25 },
+            });
+            await setPolicy(false);
+
+            await page.goto("/feed");
+            const nikeCard = page
+                .getByTestId("item-card")
+                .filter({ hasText: "E2E Nike Dunk Low Retro" })
+                .first();
+            await expect(nikeCard).toBeVisible();
+            await expect(nikeCard.getByText(/below market/)).toHaveCount(0);
+
+            await page.goto("/monitors");
+            await page
+                .getByRole("button", { name: "Dashboard settings" })
+                .click();
+            const alerts = page
+                .getByRole("dialog", { name: "Dashboard settings" })
+                .getByRole("tabpanel", { name: "Alerts" });
+            await expect(
+                alerts.getByLabel("Toggle duplicate monitor alerts"),
+            ).toBeVisible();
+            await expect(
+                alerts.getByLabel("Toggle market price and risk hints"),
+            ).toHaveCount(0);
+
+            await page.goto("/guide/monitors");
+            await expect(page.locator("article#price-watches")).toBeVisible();
+            await expect(
+                page.locator("article#market-price-and-risk-hints"),
+            ).toHaveCount(0);
+
+            await page.goto("/monitors/990001/edit");
+            await expect(page.locator("#monitor-notifications")).toBeVisible();
+            await expect(page.getByTestId("deal-alert-field")).toHaveCount(0);
+            await page.getByRole("button", { name: /^Save/ }).first().click();
+            await page.waitForURL((url) => !url.pathname.endsWith("/edit"));
+            expect((await rule()).min_deal_percent).toBe(25);
+        } finally {
+            await setPolicy(true);
+            await db.monitors.update({
+                where: { id: 990001 },
+                data: { min_deal_percent: null },
+            });
+            await db.$disconnect();
+        }
     });
 
     test("filters locally by search and monitor, then clears an empty result", async ({

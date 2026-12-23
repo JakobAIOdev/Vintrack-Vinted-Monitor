@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import { GUIDE_TOPICS, guideHref } from "../../src/lib/guides";
+import {
+    GUIDE_TOPICS,
+    guideHref,
+    visibleGuideArticles,
+} from "../../src/lib/guides";
 
 async function selectTopic(
     page: Page,
@@ -34,7 +38,10 @@ test("public guide topics expose readable content, canonical metadata, and worki
             "content",
             /index, follow/,
         );
-        for (const article of topic.articles) {
+        for (const article of topic.articles.filter(({ feature }) => feature)) {
+            await expect(page.locator(`article#${article.id}`)).toHaveCount(0);
+        }
+        for (const article of visibleGuideArticles(topic)) {
             await expect(page.locator(`article#${article.id}`)).toContainText(
                 article.result,
             );

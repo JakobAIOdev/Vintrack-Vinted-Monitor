@@ -54,8 +54,24 @@ func TestSaveItemPersistsMarketEstimateAndRiskSignals(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `UPDATE "User" SET market_signals_enabled = true WHERE id = $1`, userID); err != nil {
 		t.Fatal(err)
 	}
-	if monitor, err = store.GetMonitorByID(monitorID); err != nil || !monitor.MarketSignalsEnabled {
-		t.Fatalf("monitor did not carry the member opt-in: %v", err)
+	setPolicy := func(enabled, free bool) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, `UPDATE feature_policies SET enabled = $1, free_enabled = $2 WHERE feature = 'market_signals'`, enabled, free); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = db.Exec(`UPDATE feature_policies SET enabled = false, free_enabled = true WHERE feature = 'market_signals'`)
+	})
+	for _, test := range []struct{ enabled, free, want bool }{
+		{false, true, false},
+		{true, false, false},
+		{true, true, true},
+	} {
+		setPolicy(test.enabled, test.free)
+		if monitor, err = store.GetMonitorByID(monitorID); err != nil || monitor.MarketSignalsEnabled != test.want {
+			t.Fatalf("policy %+v: enabled=%v err=%v", test, monitor.MarketSignalsEnabled, err)
+		}
 	}
 
 	item := model.Item{

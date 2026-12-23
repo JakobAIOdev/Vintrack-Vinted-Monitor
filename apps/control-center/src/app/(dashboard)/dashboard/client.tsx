@@ -315,6 +315,7 @@ function getDemoMonitorLabel(monitor: Monitor, now: number) {
 export function DashboardClient({
     initialMonitors,
     initialDedupeMonitorAlerts,
+    marketSignalsAvailable,
     initialMarketSignalsEnabled,
     initialTelegramMessageStyle,
     initialDiscordMessageStyle,
@@ -332,6 +333,7 @@ export function DashboardClient({
     initialMonitors: Monitor[];
     userName: string;
     initialDedupeMonitorAlerts: boolean;
+    marketSignalsAvailable: boolean;
     initialMarketSignalsEnabled: boolean;
     initialTelegramMessageStyle: NotificationMessageStyle;
     initialDiscordMessageStyle: NotificationMessageStyle;
@@ -2634,40 +2636,44 @@ export function DashboardClient({
                                 />
                             </div>
 
-                            <div className="border-border/80 bg-muted/30 flex items-center justify-between gap-4 rounded-lg border p-3">
-                                <div className="space-y-0.5">
-                                    <div className="flex items-center gap-2">
-                                        <Label
-                                            htmlFor="market-signals"
-                                            className="text-sm font-medium"
-                                        >
-                                            Market price and risk hints
-                                        </Label>
-                                        <Badge
-                                            variant="outline"
-                                            className="bg-background text-[10px]"
-                                        >
-                                            {marketSignalsEnabled
-                                                ? "On"
-                                                : "Off"}
-                                        </Badge>
+                            {marketSignalsAvailable && (
+                                <div className="border-border/80 bg-muted/30 flex items-center justify-between gap-4 rounded-lg border p-3">
+                                    <div className="space-y-0.5">
+                                        <div className="flex items-center gap-2">
+                                            <Label
+                                                htmlFor="market-signals"
+                                                className="text-sm font-medium"
+                                            >
+                                                Market price and risk hints
+                                            </Label>
+                                            <Badge
+                                                variant="outline"
+                                                className="bg-background text-[10px]"
+                                            >
+                                                {marketSignalsEnabled
+                                                    ? "On"
+                                                    : "Off"}
+                                            </Badge>
+                                        </div>
+                                        <p className="text-muted-foreground text-[12px]">
+                                            Compare new matches with similar
+                                            listings and flag ones worth a
+                                            closer look, in the feed and in
+                                            alerts. Risk hints are heuristic,
+                                            not a verdict on authenticity.
+                                        </p>
                                     </div>
-                                    <p className="text-muted-foreground text-[12px]">
-                                        Compare new matches with similar
-                                        listings and flag ones worth a closer
-                                        look, in the feed and in alerts. Risk
-                                        hints are heuristic, not a verdict on
-                                        authenticity.
-                                    </p>
+                                    <Switch
+                                        id="market-signals"
+                                        aria-label="Toggle market price and risk hints"
+                                        checked={marketSignalsEnabled}
+                                        disabled={isMarketSignalsPending}
+                                        onCheckedChange={
+                                            handleMarketSignalsChange
+                                        }
+                                    />
                                 </div>
-                                <Switch
-                                    id="market-signals"
-                                    aria-label="Toggle market price and risk hints"
-                                    checked={marketSignalsEnabled}
-                                    disabled={isMarketSignalsPending}
-                                    onCheckedChange={handleMarketSignalsChange}
-                                />
-                            </div>
+                            )}
 
                             <div className="border-border/80 rounded-lg border">
                                 <div className="border-border/80 border-b p-3">

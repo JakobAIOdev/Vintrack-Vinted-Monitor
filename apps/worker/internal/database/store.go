@@ -3109,9 +3109,19 @@ func nilIfEmpty(v string) interface{} {
 	return v
 }
 
+// marketSignalsActiveSQL is true when the member opted in to market estimates
+// and the admin feature policy allows them for the member's role.
+const marketSignalsActiveSQL = `(u.market_signals_enabled AND EXISTS (
+			SELECT 1 FROM feature_policies policy
+			WHERE policy.feature = 'market_signals' AND policy.enabled AND CASE u.role
+				WHEN 'admin' THEN policy.admin_enabled
+				WHEN 'premium' THEN policy.premium_enabled
+				WHEN 'free' THEN policy.free_enabled
+				ELSE FALSE END))`
+
 func (s *Store) GetActiveMonitors() ([]model.Monitor, error) {
 	rows, err := s.db.Query(`
-		SELECT m.id, m."userId", m.name, m.query, m.title_only, m.anti_keywords, m.query_delay_ms, m.quiet_hours_enabled, m.quiet_hours_start_minute, m.quiet_hours_end_minute, m.quiet_hours_mode, m.quiet_hours_delay_ms, m.quiet_hours_timezone, m.price_min, m.price_max, m.size_id, m.catalog_ids, m.brand_ids, m.color_ids, m.status_ids, m.video_game_platform_ids, m.vinted_extra_params, m.region, m.allowed_countries, m.min_seller_rating, m.min_seller_rating_count, m.status, m.discord_webhook, m.webhook_active, tc.chat_id, m.telegram_active, m.push_active, EXISTS (SELECT 1 FROM push_subscriptions ps WHERE ps."userId" = m."userId"), m.notifications_enabled, u.dedupe_monitor_alerts, u.market_signals_enabled, m.min_deal_percent, m.alert_without_estimate, COALESCE(NULLIF(u.telegram_message_style, ''), 'rich'), COALESCE(NULLIF(u.discord_message_style, ''), 'rich'), m.proxy_group_id, COALESCE(NULLIF(m.proxy_source, ''), CASE WHEN m.proxy_group_id IS NULL THEN 'server' ELSE 'group' END), pg.name, pg.bandwidth_limit_bytes, COALESCE(pg.bandwidth_rx_bytes, 0), COALESCE(pg.bandwidth_tx_bytes, 0), pg.bandwidth_reset_at, pg.proxies
+		SELECT m.id, m."userId", m.name, m.query, m.title_only, m.anti_keywords, m.query_delay_ms, m.quiet_hours_enabled, m.quiet_hours_start_minute, m.quiet_hours_end_minute, m.quiet_hours_mode, m.quiet_hours_delay_ms, m.quiet_hours_timezone, m.price_min, m.price_max, m.size_id, m.catalog_ids, m.brand_ids, m.color_ids, m.status_ids, m.video_game_platform_ids, m.vinted_extra_params, m.region, m.allowed_countries, m.min_seller_rating, m.min_seller_rating_count, m.status, m.discord_webhook, m.webhook_active, tc.chat_id, m.telegram_active, m.push_active, EXISTS (SELECT 1 FROM push_subscriptions ps WHERE ps."userId" = m."userId"), m.notifications_enabled, u.dedupe_monitor_alerts, ` + marketSignalsActiveSQL + `, m.min_deal_percent, m.alert_without_estimate, COALESCE(NULLIF(u.telegram_message_style, ''), 'rich'), COALESCE(NULLIF(u.discord_message_style, ''), 'rich'), m.proxy_group_id, COALESCE(NULLIF(m.proxy_source, ''), CASE WHEN m.proxy_group_id IS NULL THEN 'server' ELSE 'group' END), pg.name, pg.bandwidth_limit_bytes, COALESCE(pg.bandwidth_rx_bytes, 0), COALESCE(pg.bandwidth_tx_bytes, 0), pg.bandwidth_reset_at, pg.proxies
 		FROM monitors m
 		JOIN "User" u ON u.id = m."userId"
 		LEFT JOIN proxy_groups pg ON m.proxy_group_id = pg.id
@@ -3140,7 +3150,7 @@ func (s *Store) GetActiveMonitors() ([]model.Monitor, error) {
 func (s *Store) GetMonitorByID(id int) (model.Monitor, error) {
 	var m model.Monitor
 	err := s.db.QueryRow(`
-		SELECT m.id, m."userId", m.name, m.query, m.title_only, m.anti_keywords, m.query_delay_ms, m.quiet_hours_enabled, m.quiet_hours_start_minute, m.quiet_hours_end_minute, m.quiet_hours_mode, m.quiet_hours_delay_ms, m.quiet_hours_timezone, m.price_min, m.price_max, m.size_id, m.catalog_ids, m.brand_ids, m.color_ids, m.status_ids, m.video_game_platform_ids, m.vinted_extra_params, m.region, m.allowed_countries, m.min_seller_rating, m.min_seller_rating_count, m.status, m.discord_webhook, m.webhook_active, tc.chat_id, m.telegram_active, m.push_active, EXISTS (SELECT 1 FROM push_subscriptions ps WHERE ps."userId" = m."userId"), m.notifications_enabled, u.dedupe_monitor_alerts, u.market_signals_enabled, m.min_deal_percent, m.alert_without_estimate, COALESCE(NULLIF(u.telegram_message_style, ''), 'rich'), COALESCE(NULLIF(u.discord_message_style, ''), 'rich'), m.proxy_group_id, COALESCE(NULLIF(m.proxy_source, ''), CASE WHEN m.proxy_group_id IS NULL THEN 'server' ELSE 'group' END), pg.name, pg.bandwidth_limit_bytes, COALESCE(pg.bandwidth_rx_bytes, 0), COALESCE(pg.bandwidth_tx_bytes, 0), pg.bandwidth_reset_at, pg.proxies
+		SELECT m.id, m."userId", m.name, m.query, m.title_only, m.anti_keywords, m.query_delay_ms, m.quiet_hours_enabled, m.quiet_hours_start_minute, m.quiet_hours_end_minute, m.quiet_hours_mode, m.quiet_hours_delay_ms, m.quiet_hours_timezone, m.price_min, m.price_max, m.size_id, m.catalog_ids, m.brand_ids, m.color_ids, m.status_ids, m.video_game_platform_ids, m.vinted_extra_params, m.region, m.allowed_countries, m.min_seller_rating, m.min_seller_rating_count, m.status, m.discord_webhook, m.webhook_active, tc.chat_id, m.telegram_active, m.push_active, EXISTS (SELECT 1 FROM push_subscriptions ps WHERE ps."userId" = m."userId"), m.notifications_enabled, u.dedupe_monitor_alerts, `+marketSignalsActiveSQL+`, m.min_deal_percent, m.alert_without_estimate, COALESCE(NULLIF(u.telegram_message_style, ''), 'rich'), COALESCE(NULLIF(u.discord_message_style, ''), 'rich'), m.proxy_group_id, COALESCE(NULLIF(m.proxy_source, ''), CASE WHEN m.proxy_group_id IS NULL THEN 'server' ELSE 'group' END), pg.name, pg.bandwidth_limit_bytes, COALESCE(pg.bandwidth_rx_bytes, 0), COALESCE(pg.bandwidth_tx_bytes, 0), pg.bandwidth_reset_at, pg.proxies
 		FROM monitors m
 		JOIN "User" u ON u.id = m."userId"
 		LEFT JOIN proxy_groups pg ON m.proxy_group_id = pg.id
