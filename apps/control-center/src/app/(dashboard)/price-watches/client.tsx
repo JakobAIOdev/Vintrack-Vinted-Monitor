@@ -61,6 +61,7 @@ import {
     type PriceWatchStateTone,
 } from "@/lib/price-watch-state";
 import { getRegionLabel, REGIONS } from "@/lib/regions";
+import { DeadDestinationNotice } from "@/components/monitors/dead-destination-notice";
 import { cn } from "@/lib/utils";
 
 export type PriceWatchView = {
@@ -70,6 +71,9 @@ export type PriceWatchView = {
     discordWebhook: string;
     webhookActive: boolean;
     telegramActive: boolean;
+    /** Switched off by Vintrack because the target is gone. */
+    discordDead: boolean;
+    telegramDead: boolean;
     pushActive: boolean;
     initialPriceMinor: string | null;
     armedAt: string | null;
@@ -792,6 +796,12 @@ export function PriceWatchesClient({
                                 )}
                             >
                                 <CardContent className="@container p-3">
+                                    <DeadDestinationNotice
+                                        discord={watch.discordDead}
+                                        telegram={watch.telegramDead}
+                                        onFix={() => openEdit(watch)}
+                                        className="mb-3 rounded-md border border-amber-500/25 bg-amber-500/[0.06] p-2.5"
+                                    />
                                     <div className="flex min-w-0 flex-col gap-3 @min-[16rem]:flex-row">
                                         <a
                                             href={watch.target.canonicalUrl}

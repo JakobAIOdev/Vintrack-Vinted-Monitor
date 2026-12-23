@@ -717,7 +717,7 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
                     },
                     {
                         title: "Test Discord independently",
-                        detail: "Open the saved webhook and send a test. Check the destination channel; replace the webhook if it was deleted or regenerated in Discord.",
+                        detail: "Open the saved webhook and send a test. Check the destination channel; replace the webhook if it was deleted or regenerated in Discord. When a webhook or Telegram chat stays unreachable, Vintrack turns only that channel off and shows a notice on the monitor.",
                     },
                     {
                         title: "Check Telegram's connection",

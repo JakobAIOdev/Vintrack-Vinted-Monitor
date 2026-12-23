@@ -309,6 +309,7 @@ export async function updateMonitorWebhook(
             data: {
                 discord_webhook: urlToSave,
                 webhook_active: Boolean(urlToSave && webhookActive),
+                webhook_disabled_at: null,
             },
         });
         await rememberDiscordWebhook(tx, userId, urlToSave, monitor.name);
@@ -332,7 +333,7 @@ export async function setMonitorWebhookStatus(
         }
         await tx.monitors.update({
             where: { id: monitorId, userId },
-            data: { webhook_active: enabled },
+            data: { webhook_active: enabled, webhook_disabled_at: null },
         });
     });
 
@@ -413,7 +414,7 @@ export async function toggleTelegramStatus(
 
     await db.monitors.update({
         where: { id: monitorId, userId: session.user.id },
-        data: { telegram_active: !currentStatus },
+        data: { telegram_active: !currentStatus, telegram_disabled_at: null },
     });
     if (currentStatus) {
         await cancelPendingMonitorNotifications(db, monitorId, "telegram");
@@ -572,6 +573,7 @@ export async function bulkUpdateMonitors(input: BulkMonitorUpdateInput) {
                   quiet_hours_timezone: quietHours.timezone,
               }
             : {}),
+        ...(discordMode ? { webhook_disabled_at: null } : {}),
         ...(discordMode === "enable" ? { webhook_active: true } : {}),
         ...(discordMode === "disable" ? { webhook_active: false } : {}),
         ...(discordMode === "replace"
@@ -581,7 +583,10 @@ export async function bulkUpdateMonitors(input: BulkMonitorUpdateInput) {
               }
             : {}),
         ...(input.telegram
-            ? { telegram_active: input.telegram === "enable" }
+            ? {
+                  telegram_active: input.telegram === "enable",
+                  telegram_disabled_at: null,
+              }
             : {}),
         ...(input.notifications
             ? { notifications_enabled: input.notifications === "enable" }

@@ -156,6 +156,8 @@ export default async function MonitorsPage() {
             discord_webhook: m.discord_webhook ?? null,
             webhook_active: m.webhook_active ?? true,
             telegram_active: m.telegram_active ?? false,
+            webhook_disabled: m.webhook_disabled_at !== null,
+            telegram_disabled: m.telegram_disabled_at !== null,
             push_active: m.push_active,
             notifications_enabled: m.notifications_enabled ?? true,
             proxy_source: m.proxy_source ?? "server",
