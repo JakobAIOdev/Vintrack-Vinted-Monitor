@@ -30,6 +30,26 @@ export type ChangelogRelease = {
 // going wrong, never internal refactors, CI or infrastructure work.
 export const CHANGELOG: readonly ChangelogRelease[] = [
     {
+        id: "2.13.1",
+        versions: "v2.13.1",
+        date: "2026-12-23",
+        title: "Faster alerts",
+        items: [
+            {
+                kind: "fixed",
+                title: "New listings arrive within seconds again",
+                description:
+                    "Vinted started to refresh search results only every two minutes, so alerts came in waves. Your monitors now pick up new listings every few seconds again.",
+            },
+            {
+                kind: "improved",
+                title: "Quicker seller details in alerts",
+                description:
+                    "Seller country and rating load faster, so alerts wait less for them and arrive without them less often.",
+            },
+        ],
+    },
+    {
         id: "2.13.0",
         versions: "v2.13.0",
         date: "2026-12-20",
