@@ -6,6 +6,7 @@ import {
     MonitorRunButton,
     type MonitorRunAction,
 } from "@/components/monitors/monitor-card-controls";
+import { DashboardActionsMenu } from "@/components/monitors/dashboard-actions-menu";
 import { MonitorSearchWidget } from "@/components/monitors/monitor-search-widget";
 import {
     OwnProxyUsageSummary,
@@ -379,12 +380,19 @@ export function DashboardClient({
     const [isTestingTelegram, setIsTestingTelegram] = useState(false);
     const [isCreatingTelegramCode, setIsCreatingTelegramCode] = useState(false);
     const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+    const settingsOpener = useRef<HTMLElement | null>(null);
+    const openSettings = () => {
+        settingsOpener.current = document.activeElement as HTMLElement | null;
+        setIsSettingsOpen(true);
+    };
     const [telegramConnection, setTelegramConnection] =
         useState<TelegramConnectionState | null>(null);
     const [telegramConnectCode, setTelegramConnectCode] =
         useState<TelegramConnectCode | null>(null);
     const [monitors, setMonitors] = useState<Monitor[]>(initialMonitors);
     const [selectedMonitorIds, setSelectedMonitorIds] = useState<number[]>([]);
+    // Phones hide the selection controls until the member asks for them.
+    const [isSelecting, setIsSelecting] = useState(false);
     const [monitorSearch, setMonitorSearch] = useState("");
     const [monitorScope, setMonitorScope] = useState<
         "all" | "active" | "paused"
@@ -850,6 +858,7 @@ export function DashboardClient({
             );
             setIsBulkEditOpen(false);
             setSelectedMonitorIds([]);
+            setIsSelecting(false);
             toast.success(
                 `${result.updatedCount} monitor${result.updatedCount === 1 ? "" : "s"} updated`,
             );
@@ -1397,6 +1406,8 @@ export function DashboardClient({
         return { activeCount, ownProxyCount, totalItems };
     }, [monitors]);
     const pausedCount = monitors.length - activeCount;
+    const canStartAll = pausedCount > 0 && !maintenanceEnabled;
+    const showSelection = isSelecting || selectedMonitorIds.length > 0;
 
     return (
         <div className="space-y-4">
@@ -1414,13 +1425,13 @@ export function DashboardClient({
                     <h1 className="text-2xl font-semibold tracking-tight">
                         Your monitors
                     </h1>
-                    <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-                        {pausedCount > 0 && !maintenanceEnabled && (
+                    <div className="flex flex-wrap items-center gap-2">
+                        {canStartAll && (
                             <Button
                                 variant="outline"
                                 size="sm"
                                 onClick={handleStartAll}
-                                className="flex-1 gap-1.5 border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 sm:flex-none dark:border-emerald-500/20 dark:bg-transparent dark:text-emerald-400 dark:hover:bg-emerald-500/10"
+                                className="hidden gap-1.5 border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 sm:inline-flex dark:border-emerald-500/20 dark:bg-transparent dark:text-emerald-400 dark:hover:bg-emerald-500/10"
                             >
                                 <PlayCircle className="h-3.5 w-3.5" /> Start All
                             </Button>
@@ -1430,7 +1441,7 @@ export function DashboardClient({
                                 variant="outline"
                                 size="sm"
                                 onClick={handleStopAll}
-                                className="flex-1 gap-1.5 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 sm:flex-none dark:border-red-500/20 dark:bg-transparent dark:text-red-400 dark:hover:bg-red-500/10"
+                                className="hidden gap-1.5 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 sm:inline-flex dark:border-red-500/20 dark:bg-transparent dark:text-red-400 dark:hover:bg-red-500/10"
                             >
                                 <StopCircle className="h-3.5 w-3.5" /> Stop All
                             </Button>
@@ -1439,20 +1450,41 @@ export function DashboardClient({
                             type="button"
                             variant="outline"
                             size="icon-sm"
-                            onClick={() => setIsSettingsOpen(true)}
+                            onClick={openSettings}
                             title="Dashboard settings"
                             aria-label="Dashboard settings"
-                            className="ui-icon-turn"
+                            className="ui-icon-turn hidden sm:inline-flex"
                         >
                             <Settings className="h-3.5 w-3.5" />
                         </Button>
-                        <Button
-                            asChild
-                            size="sm"
-                            className="flex-1 gap-1.5 sm:flex-none"
-                        >
+                        <DashboardActionsMenu
+                            onStartAll={
+                                canStartAll
+                                    ? () => void handleStartAll()
+                                    : undefined
+                            }
+                            onStopAll={
+                                activeCount > 0
+                                    ? () => void handleStopAll()
+                                    : undefined
+                            }
+                            onSelectMonitors={
+                                monitors.length > 0
+                                    ? () => setIsSelecting(true)
+                                    : undefined
+                            }
+                            onOpenSettings={openSettings}
+                        />
+                        <Button asChild size="sm" className="gap-1.5">
                             <CreateMonitorLink>
-                                <Plus className="h-3.5 w-3.5" /> New Monitor
+                                <Plus className="h-3.5 w-3.5" />
+                                <span>
+                                    New
+                                    <span className="max-sm:sr-only">
+                                        {" "}
+                                        Monitor
+                                    </span>
+                                </span>
                             </CreateMonitorLink>
                         </Button>
                     </div>
@@ -1460,23 +1492,23 @@ export function DashboardClient({
 
                 <div
                     data-testid="monitor-summary"
-                    className="text-muted-foreground flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1.5 text-xs tabular-nums"
+                    className="text-muted-foreground flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5 text-xs tabular-nums sm:gap-x-6"
                 >
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-[360px]:gap-x-3 sm:gap-x-4">
-                        <span>
+                        <span className="max-sm:sr-only">
                             <strong className="text-foreground font-medium">
                                 {monitors.length}
                             </strong>{" "}
                             {monitors.length === 1 ? "monitor" : "monitors"}
                         </span>
-                        <span className="flex items-center gap-1.5">
+                        <span className="flex items-center gap-1.5 max-sm:sr-only">
                             <span
                                 aria-hidden="true"
                                 className="size-1.5 rounded-full bg-emerald-500"
                             />
                             {activeCount} active
                         </span>
-                        <span className="flex items-center gap-1.5">
+                        <span className="flex items-center gap-1.5 max-sm:sr-only">
                             <span
                                 aria-hidden="true"
                                 className="bg-muted-foreground/50 size-1.5 rounded-full"
@@ -1487,7 +1519,8 @@ export function DashboardClient({
                             <strong className="text-foreground font-medium">
                                 {totalItems.toLocaleString("en-US")}
                             </strong>{" "}
-                            {totalItems === 1 ? "item" : "items"} found
+                            {totalItems === 1 ? "item" : "items"}
+                            <span className="max-sm:sr-only"> found</span>
                         </span>
                     </div>
                     <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
@@ -1539,7 +1572,12 @@ export function DashboardClient({
                     pausedCount={pausedCount}
                 >
                     {monitors.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <div
+                            className={cn(
+                                "flex flex-wrap items-center gap-x-3 gap-y-1",
+                                !showSelection && "max-sm:sr-only",
+                            )}
+                        >
                             <Checkbox
                                 checked={
                                     allMonitorsSelected
@@ -1555,8 +1593,16 @@ export function DashboardClient({
                                 disabled={visibleMonitors.length === 0}
                                 onCheckedChange={toggleAllMonitorSelection}
                                 aria-label="Select visible monitors"
+                                className={cn(
+                                    !showSelection && "max-sm:hidden",
+                                )}
                             />
-                            <div className="mr-auto">
+                            <div
+                                className={cn(
+                                    "mr-auto",
+                                    !showSelection && "max-sm:hidden",
+                                )}
+                            >
                                 <p className="text-xs font-semibold">
                                     {selectedMonitorIds.length > 0
                                         ? `${selectedMonitorIds.length} selected`
@@ -1587,15 +1633,24 @@ export function DashboardClient({
                                     monitors
                                 </span>
                             </p>
-                            {selectedMonitorIds.length > 0 && (
+                            {showSelection && (
                                 <Button
                                     type="button"
                                     variant="ghost"
                                     size="sm"
-                                    onClick={() => setSelectedMonitorIds([])}
-                                    className="text-muted-foreground h-7 px-2 text-xs"
+                                    onClick={() => {
+                                        setSelectedMonitorIds([]);
+                                        setIsSelecting(false);
+                                    }}
+                                    className={cn(
+                                        "text-muted-foreground h-7 px-2 text-xs",
+                                        selectedMonitorIds.length === 0 &&
+                                            "sm:hidden",
+                                    )}
                                 >
-                                    Clear
+                                    {selectedMonitorIds.length > 0
+                                        ? "Clear"
+                                        : "Cancel"}
                                 </Button>
                             )}
                             <Button
@@ -1608,7 +1663,10 @@ export function DashboardClient({
                                 }
                                 disabled={selectedMonitorIds.length === 0}
                                 onClick={openBulkEditDialog}
-                                className="h-7 gap-1.5 px-2 text-xs"
+                                className={cn(
+                                    "h-7 gap-1.5 px-2 text-xs",
+                                    !showSelection && "max-sm:hidden",
+                                )}
                             >
                                 <ListChecks className="size-3.5" />
                                 {selectedMonitorIds.length > 0
@@ -1693,7 +1751,7 @@ export function DashboardClient({
                 </div>
             ) : (
                 <MonitorHealthProvider enabled={activeCount > 0}>
-                    <div className="grid grid-cols-1 gap-4 min-[1380px]:grid-cols-3 md:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-3 min-[1380px]:grid-cols-3 sm:gap-4 md:grid-cols-2">
                         {visibleMonitors.flatMap((m, index) => [
                             showStatusHeadings &&
                             (index === 0 || index === visibleActiveCount) ? (
@@ -1705,7 +1763,7 @@ export function DashboardClient({
                                     }
                                     data-testid="monitor-status-heading"
                                     className={`text-foreground col-span-full flex items-center gap-2 text-sm font-semibold ${
-                                        index > 0 ? "mt-4" : ""
+                                        index > 0 ? "mt-3 sm:mt-4" : ""
                                     }`}
                                 >
                                     {index === 0 ? "Active" : "Paused"}
@@ -1727,7 +1785,7 @@ export function DashboardClient({
                                 }`}
                             >
                                 <CardContent className="flex h-full flex-1 flex-col p-0">
-                                    <div className="p-4 pb-3">
+                                    <div className="p-4 pb-3 max-sm:pt-3 max-sm:pb-1">
                                         <div className="flex items-start gap-3">
                                             <Checkbox
                                                 checked={selectedMonitorIdSet.has(
@@ -1737,7 +1795,11 @@ export function DashboardClient({
                                                     toggleMonitorSelection(m.id)
                                                 }
                                                 aria-label={`Select ${m.name}`}
-                                                className="mt-1.5"
+                                                className={cn(
+                                                    "mt-1.5",
+                                                    !showSelection &&
+                                                        "max-sm:hidden",
+                                                )}
                                             />
                                             <h3
                                                 className="text-foreground min-w-0 flex-1 truncate pt-1 text-base font-semibold tracking-tight"
@@ -1754,7 +1816,13 @@ export function DashboardClient({
                                             <MonitorEditLink monitorId={m.id} />
                                         </div>
                                         {m.demo_expires_at && (
-                                            <div className="mt-1.5 pl-7">
+                                            <div
+                                                className={cn(
+                                                    "mt-1.5 pl-7",
+                                                    !showSelection &&
+                                                        "max-sm:pl-0",
+                                                )}
+                                            >
                                                 <Badge
                                                     variant="outline"
                                                     className="border-amber-500/25 bg-amber-500/10 text-[10px] font-medium text-amber-700 dark:text-amber-300"
@@ -1769,9 +1837,9 @@ export function DashboardClient({
                                         )}
                                     </div>
 
-                                    <div className="px-4 pb-3">
+                                    <div className="px-4 pb-3 max-sm:pb-1.5">
                                         <div className="flex min-w-0 items-center gap-2">
-                                            <Search className="text-muted-foreground size-3.5 shrink-0" />
+                                            <Search className="text-muted-foreground size-3.5 shrink-0 max-sm:hidden" />
                                             <p
                                                 className="truncate text-sm font-medium"
                                                 title={m.query}
@@ -1781,18 +1849,18 @@ export function DashboardClient({
                                         </div>
                                     </div>
 
-                                    <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-3 text-xs">
+                                    <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-3 text-xs max-sm:gap-x-3 max-sm:pb-1.5">
                                         <span
                                             className="inline-flex min-w-0 items-center gap-1.5"
                                             title={getRegionLabel(m.region)}
                                         >
-                                            <Globe className="size-3.5 shrink-0" />
+                                            <Globe className="size-3.5 shrink-0 max-sm:hidden" />
                                             <span className="truncate">
                                                 {getRegionLabel(m.region)}
                                             </span>
                                         </span>
                                         <span className="inline-flex items-center gap-1.5">
-                                            <Timer className="size-3.5" />
+                                            <Timer className="size-3.5 max-sm:hidden" />
                                             {formatQueryDelay(m.query_delay_ms)}
                                         </span>
                                         <span>
@@ -1807,9 +1875,9 @@ export function DashboardClient({
                                         </span>
                                     </div>
 
-                                    <div className="flex px-4 pb-4 [&>span]:hidden">
+                                    <div className="flex px-4 pb-4 max-sm:pb-1.5 [&>span]:hidden">
                                         <div className="text-muted-foreground flex min-w-0 items-center gap-2 text-xs">
-                                            <SlidersHorizontal className="text-muted-foreground size-3.5" />
+                                            <SlidersHorizontal className="text-muted-foreground size-3.5 max-sm:hidden" />
                                             <span className="shrink-0">
                                                 {
                                                     getMonitorFilterLabels(
@@ -1917,11 +1985,11 @@ export function DashboardClient({
 
                                     <div className="flex-1" />
 
-                                    <div className="border-border/60 text-muted-foreground flex flex-wrap items-center gap-x-5 gap-y-2 border-t px-4 py-3">
+                                    <div className="border-border/60 text-muted-foreground flex flex-wrap items-center gap-x-5 gap-y-2 border-t px-4 py-3 max-sm:gap-x-3 max-sm:border-t-0 max-sm:pt-0">
                                         <div className="min-w-0">
                                             <p className="hidden">Results</p>
                                             <p className="flex items-center gap-1.5 text-xs">
-                                                <Package className="text-muted-foreground size-3.5" />
+                                                <Package className="text-muted-foreground size-3.5 max-sm:hidden" />
                                                 {m._count.items.toLocaleString()}{" "}
                                                 items found
                                             </p>
@@ -1951,7 +2019,7 @@ export function DashboardClient({
                                         </div>
                                     </div>
 
-                                    <div className="border-border/60 flex items-center justify-between gap-3 border-t px-4 py-3">
+                                    <div className="border-border/60 flex items-center justify-between gap-3 border-t px-4 py-3 max-sm:py-2">
                                         <div className="flex min-w-0 items-center gap-2.5">
                                             <div
                                                 className={`flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-200 ${
@@ -2093,7 +2161,7 @@ export function DashboardClient({
                                         className="border-t border-amber-500/25 bg-amber-500/[0.06] px-3 py-2.5"
                                     />
 
-                                    <div className="border-border/60 bg-muted/10 flex flex-wrap items-center gap-2 border-t px-3 py-2.5">
+                                    <div className="border-border/60 bg-muted/10 flex flex-wrap items-center gap-2 border-t px-3 py-2.5 max-sm:py-2">
                                         <div className="inline-flex max-w-full flex-wrap items-center gap-x-3 gap-y-1">
                                             <MonitorRunButton
                                                 active={m.status === "active"}
@@ -2130,7 +2198,13 @@ export function DashboardClient({
                                                 prefetch={false}
                                                 href={`/monitors/${m.id}`}
                                             >
-                                                View monitor
+                                                <span>
+                                                    View
+                                                    <span className="max-sm:sr-only">
+                                                        {" "}
+                                                        monitor
+                                                    </span>
+                                                </span>
                                                 <ArrowRight className="h-3 w-3" />
                                             </Link>
                                         </Button>
@@ -2608,7 +2682,13 @@ export function DashboardClient({
             />
 
             <Dialog open={isSettingsOpen} onOpenChange={setIsSettingsOpen}>
-                <DialogContent className="h-[min(41rem,calc(100dvh-2rem))] grid-rows-[auto_minmax(0,1fr)_auto] overflow-y-auto max-sm:p-4 sm:h-[min(34rem,calc(100dvh-2rem))] sm:max-w-2xl [@media(max-height:400px)]:block [@media(max-height:400px)]:space-y-4">
+                <DialogContent
+                    onCloseAutoFocus={(event) => {
+                        event.preventDefault();
+                        settingsOpener.current?.focus();
+                    }}
+                    className="h-[min(41rem,calc(100dvh-2rem))] grid-rows-[auto_minmax(0,1fr)_auto] overflow-y-auto max-sm:p-4 sm:h-[min(34rem,calc(100dvh-2rem))] sm:max-w-2xl [@media(max-height:400px)]:block [@media(max-height:400px)]:space-y-4"
+                >
                     <DialogHeader>
                         <DialogTitle>Dashboard settings</DialogTitle>
                         <DialogDescription>

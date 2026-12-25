@@ -13,6 +13,10 @@ import {
     unlinkGithubAccountForUser,
 } from "../../src/lib/github-account-linking.server";
 import { getMemberGithubRewardStatus } from "../../src/lib/github-rewards.server";
+import {
+    openDashboardSettings,
+    startSelectingMonitors,
+} from "./dashboard-actions";
 
 const db = new PrismaClient();
 
@@ -1677,7 +1681,7 @@ test.describe("dashboard monitors", () => {
             "Global notification preference mutation is covered once.",
         );
         await page.goto("/monitors");
-        await page.getByRole("button", { name: "Dashboard settings" }).click();
+        await openDashboardSettings(page);
 
         const settings = page.getByRole("dialog", {
             name: "Dashboard settings",
@@ -1704,7 +1708,7 @@ test.describe("dashboard monitors", () => {
             .last()
             .click();
         await page.reload();
-        await page.getByRole("button", { name: "Dashboard settings" }).click();
+        await openDashboardSettings(page);
 
         const reloadedSettings = page.getByRole("tabpanel", {
             name: "Alerts",
@@ -1729,6 +1733,7 @@ test.describe("dashboard monitors", () => {
             .getByTestId("monitor-card")
             .filter({ hasText: "E2E Mock Feed" })
             .first();
+        await startSelectingMonitors(page);
         await monitorCard
             .getByRole("checkbox", { name: "Select E2E Mock Feed" })
             .check();
@@ -1792,6 +1797,7 @@ test.describe("dashboard monitors", () => {
             monitorCard.getByText("Alerts muted", { exact: true }),
         ).toBeVisible();
 
+        await startSelectingMonitors(page);
         await monitorCard
             .getByRole("checkbox", { name: "Select E2E Mock Feed" })
             .check();
@@ -1832,6 +1838,7 @@ test.describe("dashboard monitors", () => {
             monitorCard.getByText("Set up alerts", { exact: true }),
         ).toBeVisible();
 
+        await startSelectingMonitors(page);
         await monitorCard
             .getByRole("checkbox", { name: "Select E2E Mock Feed" })
             .check();
