@@ -123,6 +123,35 @@ func TestHardComparisons(t *testing.T) {
 	}
 }
 
+// TestManyComparablesMayDisagreeMore holds a popular sneaker whose sellers ask
+// very different prices. A bargain only counts when enough of them do.
+func TestManyComparablesMayDisagreeMore(t *testing.T) {
+	shoe := func(euros int64, count int) stock { return stock{"New Balance 530", "New Balance", "40", euros, count} }
+	estimate := func(stocks ...stock) *Estimate {
+		return indexOf(stocks...).Estimate("de", Listing{
+			ID: 1, SellerID: 1, Title: "Basket New Balance 530 taille 40", Brand: "New Balance", Size: "40", Condition: "Sehr gut",
+			PriceMinor: 2500, Currency: "EUR", SeenAt: time.Now(),
+		}, time.Now())
+	}
+	for _, tc := range []struct {
+		name   string
+		stocks []stock
+		deal   bool
+	}{
+		{"many offers", []stock{shoe(34, 14), shoe(46, 12), shoe(63, 14)}, true},
+		{"few offers", []stock{shoe(34, 7), shoe(46, 6), shoe(63, 7)}, false},
+		{"many offers without a common price", []stock{shoe(34, 14), shoe(46, 12), shoe(75, 14)}, false},
+	} {
+		got := estimate(tc.stocks...)
+		if got == nil {
+			t.Fatalf("%s: no estimate", tc.name)
+		}
+		if deal := IsDeal(2500, "EUR", got); deal != tc.deal {
+			t.Errorf("%s: deal = %v with %+v, want %v", tc.name, deal, got, tc.deal)
+		}
+	}
+}
+
 func TestShoesAreComparedByTheirModel(t *testing.T) {
 	shoe := func(title string) features { return extractFeatures(Listing{Title: title, Brand: "Asics", Size: "42"}) }
 	weight := func(string) float64 { return 1 }
