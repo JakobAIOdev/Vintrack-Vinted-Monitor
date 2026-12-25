@@ -123,6 +123,47 @@ func TestHardComparisons(t *testing.T) {
 	}
 }
 
+func TestShoesAreComparedByTheirModel(t *testing.T) {
+	shoe := func(title string) features { return extractFeatures(Listing{Title: title, Brand: "Asics", Size: "42"}) }
+	weight := func(string) float64 { return 1 }
+	kayano := shoe("Asics Gel Kayano 14")
+	for title, want := range map[string]bool{
+		"Baskets Asics Gel Kayano 14": true, "Chaussures asics gel kaynao 14 neuf": true, "Asics Gel-Kayano 14 blanc": true,
+		"Asics Gel Trabuco 14": false, "Asics Gel Trabuco 14 donna": false, "Asics Gel Kayano 13": false,
+	} {
+		other := shoe(title)
+		if got := kayano.comparable(&other) && kayano.sameProduct(&other, weight); got != want {
+			t.Errorf("same product as %q = %v, want %v", title, got, want)
+		}
+	}
+	// Without a model number, trainers and an unnamed item stay apart.
+	trainers, unnamed := shoe("Asics Baskets Gel"), shoe("Asics Gel")
+	if trainers.comparable(&unnamed) {
+		t.Error("an unnamed item was compared with trainers")
+	}
+}
+
+func TestDisguisedBrand(t *testing.T) {
+	for _, tc := range []struct {
+		title, brand string
+		want         bool
+	}{
+		{"asi-cs - Kayonol 14 argent", "Asics", true}, {"N.I.K.E Dunk", "Nike", true}, {"adi_das Samba", "adidas", true},
+		{"Asics Gel-Kayano 14", "Asics", false}, {"Asics-Kayano 14", "Asics", false}, {"(Nike) Dunk", "Nike", false},
+		{"Off-White Tee", "Off-White", false}, {"Arc'teryx Beta", "Arc'teryx", false}, {"Dr. Martens 1460", "Dr. Martens", false},
+		{"T-Shirt", "", false}, {"Voiture Spider-Man", "Spiderman", false}, {"Play-Station 5", "PlayStation", false},
+	} {
+		if got := DisguisedBrand(tc.title, tc.brand); got != tc.want {
+			t.Errorf("DisguisedBrand(%q, %q) = %v, want %v", tc.title, tc.brand, got, tc.want)
+		}
+	}
+	index := indexOf(stock{"asi-cs - Kayonol 14 argent", "Asics", "42", 45, 14})
+	item := Listing{ID: 1, Title: "asi-cs - Kayonol 14 argent", Brand: "Asics", Size: "42", PriceMinor: 4500, Currency: "EUR", SeenAt: time.Now()}
+	if estimate := index.Estimate("de", item, time.Now()); estimate != nil {
+		t.Errorf("disguised listings set a market price: %+v", estimate)
+	}
+}
+
 func TestCategoriesSeparateAndExplainListings(t *testing.T) {
 	const women, men, mensShoes = "1904", "5", "1231"
 	if !categoriesMatch(parseCategories(men), parseCategories(mensShoes)) || !categoriesMatch(nil, parseCategories(men)) {

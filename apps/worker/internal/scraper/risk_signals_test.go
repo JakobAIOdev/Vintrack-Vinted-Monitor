@@ -50,12 +50,17 @@ func TestEvaluateRiskSignalsPriceRules(t *testing.T) {
 		t.Fatalf("46%% of median: %v, want none", got)
 	}
 
-	newSeller := riskTestItem(7000, similar)
+	newSeller := riskTestItem(8000, similar)
 	newSeller.SellerRatingAvailable = true
 	newSeller.SellerRatingCount = 2
 	if got := evaluateRiskSignals(newSeller); !reflect.DeepEqual(got, []string{model.RiskSignalNewSellerLowPrice}) {
-		t.Fatalf("new seller at 70%%: %v", got)
+		t.Fatalf("new seller at 80%%: %v", got)
 	}
+	newSeller.PriceMinor = 8100
+	if got := evaluateRiskSignals(newSeller); got != nil {
+		t.Fatalf("new seller at 81%%: %v, want none", got)
+	}
+	newSeller.PriceMinor = 8000
 	newSeller.SellerRatingCount = 3
 	if got := evaluateRiskSignals(newSeller); got != nil {
 		t.Fatalf("seller with three reviews: %v, want none", got)
@@ -82,6 +87,13 @@ func TestRiskHintsNeedTheSameProduct(t *testing.T) {
 	rough := &model.MarketEstimate{MedianMinor: 10000, SampleSize: 12, Confidence: "medium"}
 	if got := evaluateRiskSignals(riskTestItem(1000, rough)); got != nil {
 		t.Fatalf("far below merely similar items: %v, want none", got)
+	}
+}
+
+func TestDisguisedBrandIsAHintWithoutAnyPrice(t *testing.T) {
+	item := model.Item{Title: "asi-cs - Kayonol 14 argent blanc", Brand: "Asics", PriceMinor: 4500, Currency: "EUR"}
+	if got := evaluateRiskSignals(item); !reflect.DeepEqual(got, []string{model.RiskSignalDisguisedBrand}) {
+		t.Fatalf("signals = %v", got)
 	}
 }
 
