@@ -168,21 +168,28 @@ export function MemberAnnouncementBanner({
             data-announcement-variant={announcement.variant}
             data-announcement-revision={announcement.revision}
             className={cn(
-                "flex flex-col gap-3 rounded-xl border px-4 py-3 sm:flex-row sm:items-center",
+                "relative flex flex-col gap-2.5 rounded-xl border px-4 py-3 sm:flex-row sm:items-center sm:gap-3",
                 styles.container,
             )}
         >
             <div className="flex min-w-0 flex-1 items-start gap-3">
                 <div
                     className={cn(
-                        "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
+                        "mt-0.5 hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:flex",
                         styles.icon,
                     )}
                 >
                     <Icon className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
-                    <p className="text-sm font-medium">{announcement.title}</p>
+                    <p
+                        className={cn(
+                            "text-sm font-medium",
+                            announcement.dismissible && "max-sm:pr-8",
+                        )}
+                    >
+                        {announcement.title}
+                    </p>
                     {compact && (
                         <button
                             type="button"
@@ -239,7 +246,7 @@ export function MemberAnnouncementBanner({
                         <button
                             type="button"
                             onClick={dismiss}
-                            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-black/5 hover:text-slate-950 dark:text-slate-400 dark:hover:text-white"
+                            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-black/5 hover:text-slate-950 max-sm:absolute max-sm:top-2 max-sm:right-2 dark:text-slate-400 dark:hover:text-white"
                             aria-label={
                                 announcement.revision ===
                                 DEFAULT_MEMBER_ANNOUNCEMENT.revision

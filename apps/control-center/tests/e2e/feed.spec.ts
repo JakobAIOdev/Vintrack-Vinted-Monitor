@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
+import { openDashboardSettings } from "./dashboard-actions";
 
 async function installBrowserAlertMocks(page: Page) {
     await page.addInitScript(() => {
@@ -191,9 +192,7 @@ test.describe("dashboard feed", () => {
             .first();
         const setMarketSignals = async (enabled: boolean) => {
             await page.goto("/monitors");
-            await page
-                .getByRole("button", { name: "Dashboard settings" })
-                .click();
+            await openDashboardSettings(page);
             const alerts = page
                 .getByRole("dialog", { name: "Dashboard settings" })
                 .getByRole("tabpanel", { name: "Alerts" });
@@ -306,9 +305,7 @@ test.describe("dashboard feed", () => {
             await expect(nikeCard.getByText(/below market/)).toHaveCount(0);
 
             await page.goto("/monitors");
-            await page
-                .getByRole("button", { name: "Dashboard settings" })
-                .click();
+            await openDashboardSettings(page);
             const alerts = page
                 .getByRole("dialog", { name: "Dashboard settings" })
                 .getByRole("tabpanel", { name: "Alerts" });

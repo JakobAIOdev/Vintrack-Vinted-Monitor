@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
+import {
+    openDashboardSettings,
+    startSelectingMonitors,
+} from "./dashboard-actions";
 
 test.describe.configure({ mode: "serial" });
 
@@ -477,6 +481,7 @@ test("selects only visible monitors and makes hidden selections explicit", async
     page,
 }) => {
     await openMonitors(page);
+    await startSelectingMonitors(page);
     if (page.viewportSize()!.width < 768) {
         await page
             .getByRole("button", { name: "Search monitors", exact: true })
@@ -507,9 +512,18 @@ test("selects only visible monitors and makes hidden selections explicit", async
         .uncheck();
     await expect(page.getByText("1 selected", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Clear", exact: true }).click();
-    await expect(
-        page.getByRole("button", { name: "Bulk edit", exact: true }),
-    ).toBeDisabled();
+    const bulkEdit = page.getByRole("button", {
+        name: "Bulk edit",
+        exact: true,
+    });
+    if (page.viewportSize()!.width < 640) {
+        await expect(bulkEdit).toBeHidden();
+        await expect(
+            page.getByRole("checkbox", { name: "Select visible monitors" }),
+        ).toBeHidden();
+    } else {
+        await expect(bulkEdit).toBeDisabled();
+    }
 });
 
 test("shows monitor status details and restores focus", async ({ page }) => {
@@ -954,7 +968,7 @@ test("keeps dashboard settings stable across tabs and defers the seller list", a
     const settings = page.getByRole("dialog", { name: "Dashboard settings" });
     await expect(page.getByTestId("monitor-card").first()).toBeVisible();
     expect(requests).toBe(0);
-    await page.getByRole("button", { name: "Dashboard settings" }).click();
+    await openDashboardSettings(page);
     await expect(settings).toBeVisible();
     const size = () =>
         settings.evaluate((element) => [
@@ -968,6 +982,17 @@ test("keeps dashboard settings stable across tabs and defers the seller list", a
         expect(await size()).toEqual(initial);
     }
     expect(requests).toBe(1);
+
+    await page.keyboard.press("Escape");
+    await expect(settings).toBeHidden();
+    await expect(
+        page.getByRole("button", {
+            name:
+                page.viewportSize()!.width < 640
+                    ? "Monitor actions"
+                    : "Dashboard settings",
+        }),
+    ).toBeFocused();
 });
 
 test("app push settings explain setup and list the member's devices", async ({
@@ -1000,7 +1025,7 @@ test("app push settings explain setup and list the member's devices", async ({
 
     await openMonitors(page);
     const settings = page.getByRole("dialog", { name: "Dashboard settings" });
-    await page.getByRole("button", { name: "Dashboard settings" }).click();
+    await openDashboardSettings(page);
     await settings.getByRole("tab", { name: "App push", exact: true }).click();
     await expect(
         settings.getByText(
@@ -1011,7 +1036,7 @@ test("app push settings explain setup and list the member's devices", async ({
     configured = true;
     await page.keyboard.press("Escape");
     await page.reload();
-    await page.getByRole("button", { name: "Dashboard settings" }).click();
+    await openDashboardSettings(page);
     await settings.getByRole("tab", { name: "App push", exact: true }).click();
     const panel = settings.getByTestId("push-notifications-panel");
     await expect(
