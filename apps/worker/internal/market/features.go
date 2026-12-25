@@ -28,6 +28,10 @@ type features struct {
 	capacity int      // gigabytes
 	leather  bool
 	kids     bool
+	vest     bool // a jacket without sleeves
+	padded   bool // a down, quilted or winter jacket
+	knit     bool // a knitted top, as opposed to sweat
+	sweat    bool
 	// unnumbered marks a product that only its number identifies, such as a
 	// LEGO set, when the title does not carry one.
 	unnumbered bool
@@ -90,10 +94,10 @@ const (
 const incomparable = specialLot | specialWanted
 
 var typeWords = wordTable(map[typeSet]string{
-	typeTop:          "hoodie hoody hoodies sweat sweatshirt sweatshirts sweater pull pullover pulli felpa felpe maglione maglioncino bluza camisola sudadera jersey jumper trui sueter malha mikina svetr sweter cardigan strickjacke strickpullover knitwear crewneck fleecejacke troja genser",
+	typeTop:          "hoodie hoody hoodies sweat sweatshirt sweatshirts sweater pull pullover pulli felpa felpe maglione maglioncino bluza camisola sudadera jersey jumper trui sueter malha mikina svetr sweter cardigan strickjacke strickpullover knitwear crewneck fleecejacke troja genser dolcevita rollkragenpullover sweatjacke kapuzenjacke",
 	typeTrousers:     "pants pantalon pantalons pantalone pantaloni jogging joggings jogger joggers joggo hose hosen spodnie dresowe calcas trousers trackpants sweatpants broek leggings legging jeans jean denim chino chinos cargo cargos kalhoty dziny byxor pantalones dzinsy joggingbroek blugi",
 	typeShorts:       "shorts short bermuda bermudas spodenki szorty calcoes kratasy shorty pantaloncini badehose boardshorts",
-	typeJacket:       "jacket jackets jacke jacken veste blouson giacca giacche giubbotto giubbino kurtka casaco jaqueta chaqueta coat mantel manteau cappotto doudoune puffer parka windbreaker windrunner bodywarmer weste gilet vest bunda plaszcz piumino jas blazer trenchcoat kabat anorak daunenjacke geaca jacka",
+	typeJacket:       "jacket jackets jacke jacken veste blouson giacca giacche giubbotto giubbino kurtka casaco jaqueta chaqueta coat mantel manteau cappotto doudoune puffer parka windbreaker windrunner bodywarmer weste gilet vest bunda plaszcz piumino jas blazer trenchcoat kabat anorak daunenjacke geaca jacka giacchetto giacchetta",
 	typeTee:          "tshirt tshirts tee tees maglietta maglia koszulka camiseta shirt tricot trikot maillot top tank longsleeve tricou triko tricko",
 	typeShirt:        "hemd chemise camicia koszula camisa bluse blouse overhemd kosile skjorta polo polos poloshirt polohemd polera polokoszulka flanell",
 	typeOutfit:       "ensemble tuta tracksuit trainingsanzug survetement anzug komplet dres suit chandal souprava trainingspak costume twinset trening",
@@ -129,24 +133,30 @@ var (
 	negationWords  = wordSet("no not non without ohne kein keine nicht sans senza sin sem bez zonder pas never")
 	// partWords only mean spare parts after "for" or "spare": "all original
 	// parts" and "9 pezzi" do not.
-	partWords       = wordSet("parts pezzi czesci onderdelen piezas pieces teile")
-	partPrefixes    = wordSet("for spare per fur pour na voor para")
-	batteryWords    = wordSet("akku battery batterie batteria bateria")
-	unlockWords     = wordSet("unlocked clean off free frei removed debloque entsperrt sbloccato")
-	wantedWords     = wordSet("suche cherche recherche szukam cerco busco procuro wtb wanted hledam caut gesucht gezocht")
-	forWords        = wordSet("for fur pour per para dla voor pro til")
-	deviceWords     = wordSet("iphone ipad airpods samsung galaxy macbook pixel huawei xiaomi")
-	consoleWords    = wordSet("konsole konsolen console consoles consola consolas konsola konsoli consolle")
-	gameWords       = wordSet("jeu jeux game games spiel spiele juego juegos gioco giochi gra gry jogo jogos hra hry joc spel")
-	consoleNeutral  = wordSet("sony nintendo microsoft playstation disc disk disque disco digital digitale edition slim pro oled lite tb gb go one series x s fat standard version bundle v1 v2 modell model konsola")
-	fauxWords       = wordSet("faux fake kunst kunstleder kunstledermantel imitation imitat eco vegan vegane pu simili similicuir polipiel ecopelle finta synthetic synthetisch sztuczna")
-	leatherWords    = wordSet("leder leather cuir pelle skora skory skorzana skorzany cuero couro kozeny piele lader echtleder lederjacke lederhose ledermantel lederweste lederrock leerjas lambskin lammleder suede wildleder daim")
-	collabPhrases   = []string{"travis scott", "off white", "fragment", "sacai", "union la", "stussy", "a ma maniere", "kaws", "tom sachs", "supreme", "dior", "comme des garcons", "patta", "concepts", "ben jerry", "ben and jerry", "chunky dunky", "swarovski", "takashi murakami", "yayoi kusama", "nike sb", "undefeated", "aime leon dore", "jjjjound", "palace", "corteiz", "bad bunny", "pharrell", "wales bonner", "kith", "drake", "nocta"}
-	collabTokens    = phraseList(collabPhrases...)
-	fragranceWords  = wordSet("parfum perfume parfem profumo perfum perfumy edp edt cologne fragrance")
-	romanNumerals   = map[string]string{"ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6", "vii": "7", "viii": "8", "ix": "9", "xi": "11", "xii": "12"}
-	numberedFamily  = map[string]string{"jordan": "jordan", "retro": "jordan", "force": "force"}
-	sizeWords       = wordSet("size taille talla taglia tamanho grosse gr maat rozmiar storlek marime velikost eu uk us eur t w l m s x")
+	partWords      = wordSet("parts pezzi czesci onderdelen piezas pieces teile")
+	partPrefixes   = wordSet("for spare per fur pour na voor para")
+	batteryWords   = wordSet("akku battery batterie batteria bateria")
+	unlockWords    = wordSet("unlocked clean off free frei removed debloque entsperrt sbloccato")
+	wantedWords    = wordSet("suche cherche recherche szukam cerco busco procuro wtb wanted hledam caut gesucht gezocht")
+	forWords       = wordSet("for fur pour per para dla voor pro til")
+	deviceWords    = wordSet("iphone ipad airpods samsung galaxy macbook pixel huawei xiaomi")
+	consoleWords   = wordSet("konsole konsolen console consoles consola consolas konsola konsoli consolle")
+	gameWords      = wordSet("jeu jeux game games spiel spiele juego juegos gioco giochi gra gry jogo jogos hra hry joc spel")
+	consoleNeutral = wordSet("sony nintendo microsoft playstation disc disk disque disco digital digitale edition slim pro oled lite tb gb go one series x s fat standard version bundle v1 v2 modell model konsola")
+	fauxWords      = wordSet("faux fake kunst kunstleder kunstledermantel imitation imitat eco vegan vegane pu simili similicuir polipiel ecopelle finta synthetic synthetisch sztuczna")
+	leatherWords   = wordSet("leder leather cuir pelle skora skory skorzana skorzany cuero couro kozeny piele lader echtleder lederjacke lederhose ledermantel lederweste lederrock leerjas lambskin lammleder suede wildleder daim")
+	collabPhrases  = []string{"travis scott", "off white", "fragment", "sacai", "union la", "stussy", "a ma maniere", "kaws", "tom sachs", "supreme", "dior", "comme des garcons", "patta", "concepts", "ben jerry", "ben and jerry", "chunky dunky", "swarovski", "takashi murakami", "yayoi kusama", "nike sb", "undefeated", "aime leon dore", "jjjjound", "palace", "corteiz", "bad bunny", "pharrell", "wales bonner", "kith", "drake", "nocta"}
+	collabTokens   = phraseList(collabPhrases...)
+	fragranceWords = wordSet("parfum perfume parfem profumo perfum perfumy edp edt cologne fragrance")
+	romanNumerals  = map[string]string{"ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6", "vii": "7", "viii": "8", "ix": "9", "xi": "11", "xii": "12"}
+	numberedFamily = map[string]string{"jordan": "jordan", "retro": "jordan", "force": "force"}
+	sizeWords      = wordSet("size taille talla taglia tamanho grosse gr maat rozmiar storlek marime velikost eu uk us eur t w l m s x")
+	vestWords      = wordSet("vest weste gilet bodywarmer waistcoat")
+	paddedWords    = wordSet("puffer pufferjacke pufferweste puff doudoune doudounes piumino piumini winterjacke wintermantel quilted padded gesteppt gesteppte matelasse matelassee imbottito imbottita trapuntato puchowa puchowka zimowa")
+	knitWords      = wordSet("knit knitted knitwear jumper cardigan strickpullover strickjacke strickpulli strickcardigan strick gestrickt zopfstrick zopfmuster zopfstrickpullover maglione maglioncino maille torsade torsadee cable trecce sueter svetr wollpullover wolle wool merino cashmere cachemire kaschmir")
+	sweatWords     = wordSet("sweat sweatshirt sweatshirts hoodie hoody hoodies felpa felpe crewneck mikina fleece kapuzenpullover sweatjacke kapuzenjacke")
+	// poloBrandNext follow "Polo" where it belongs to a brand or a motif.
+	poloBrandNext   = wordSet("ralph rl lauren by sport bear the club assn jeans")
 	platformAliases = []struct{ from, to string }{
 		{" play station ", " playstation "}, {" playstation 1 ", " ps1 "}, {" playstation 2 ", " ps2 "}, {" playstation 3 ", " ps3 "},
 		{" playstation 4 ", " ps4 "}, {" playstation 5 ", " ps5 "}, {" ps 1 ", " ps1 "}, {" ps 2 ", " ps2 "}, {" ps 3 ", " ps3 "},
@@ -188,6 +198,9 @@ var genericWords = wordSet(`
 	gamer gaming gamers setup tarjeta grafica graphics card carte graphique scheda video karta graficzna placa
 	percent leather leder cuir pelle kunstleder similicuir echtes echt original originale
 	gen generation set item items pcs pair paar paire paio
+	zipper reissverschluss knit knitted strick gestrickt maille fit custom slim regular relaxed loose oversize oversized button up look
+	classic classics classique classico klassik klassisch klassische klassischer klassiker preppy casual streetwear chic elegant elegante premium
+	raye rayee rayures righe stripe stripes striped streifen gestreift gestreifte gestreifter
 `)
 
 var kidsWords = wordSet("kids kid kinder kind enfant enfants bambino bambina bambini junior dzieciecy dzieciece dziecieca crianca boys girls baby babys bebe toddler ragazzo ragazza fille garcon youth nino nina jungen madchen infant neonato chlopiec dziewczynka")
@@ -236,8 +249,8 @@ func extractFeatures(listing Listing) features {
 	categories := parseCategories(listing.Categories)
 	var result features
 	isLego := slices.Contains(brandTokens, "lego") || slices.Contains(titleTokens, "lego")
-	for _, token := range titleTokens {
-		result.types |= typeWords[token]
+	for index, token := range titleTokens {
+		result.types |= titleType(titleTokens, index)
 		if len(token) >= 6 && typeWords[token] == 0 {
 			for _, rule := range typeSuffixes {
 				if strings.HasSuffix(token, rule.suffix) {
@@ -248,6 +261,15 @@ func extractFeatures(listing Listing) features {
 		if _, ok := kidsWords[token]; ok {
 			result.kids = true
 		}
+		result.vest = result.vest || has(vestWords, token) || strings.HasSuffix(token, "weste")
+		result.padded = result.padded || has(paddedWords, token) || strings.HasPrefix(token, "daunen") || strings.HasPrefix(token, "stepp")
+		result.knit = result.knit || has(knitWords, token)
+		result.sweat = result.sweat || has(sweatWords, token)
+	}
+	if result.knit && !result.padded && slices.Contains(titleTokens, "gilet") {
+		// "Gilet torsadé" is a cardigan in French, not a waistcoat.
+		result.types = result.types&^typeJacket | typeTop
+		result.vest = false
 	}
 	result.special = findSpecials(titleTokens)
 	if result.types&typeHandbag != 0 && result.types&typeWallet != 0 {
@@ -301,6 +323,32 @@ func extractFeatures(listing Listing) features {
 	return result
 }
 
+// titleType returns the kind of item one title word names. "Polo" is a shirt
+// in "Lacoste Polo", but not in "Polo Ralph Lauren Jacke" or "Polo Bear".
+func titleType(tokens []string, index int) typeSet {
+	next := ""
+	if index+1 < len(tokens) {
+		next = tokens[index+1]
+	}
+	switch {
+	case tokens[index] == "shirt" && index > 0 && tokens[index-1] == "polo":
+		return typeShirt
+	case tokens[index] != "polo":
+		return typeWords[tokens[index]]
+	case next == "shirt":
+		return typeShirt
+	case has(poloBrandNext, next) || index > 0 && tokens[index-1] == "marco":
+		return 0
+	}
+	// "Ralph Lauren Polo Pullover" is a pullover.
+	for position, token := range tokens {
+		if position != index && typeWords[token]&^(typeTee|typeShirt) != 0 {
+			return 0
+		}
+	}
+	return typeShirt
+}
+
 // brandWords splits a brand. Sellers file the same Jordans under Nike, Jordan,
 // Nike Air and "Nike x Travis Scott", so all of these are Nike.
 func brandWords(brand string) []string {
@@ -320,6 +368,8 @@ func titleWords(title string) []string {
 	for _, alias := range platformAliases {
 		joined = strings.ReplaceAll(joined, alias.from, alias.to)
 	}
+	// A style that sellers put on everything from T-shirts to coats.
+	joined = strings.ReplaceAll(joined, " old money ", " ")
 	return strings.Fields(joined)
 }
 
@@ -554,6 +604,9 @@ func (f *features) comparable(other *features) bool {
 	if f.leather != other.leather && (f.types|other.types)&leatherTypes != 0 {
 		return false
 	}
+	if (f.vest != other.vest || f.padded != other.padded) && f.types&other.types&typeJacket != 0 {
+		return false
+	}
 	if f.types != other.types {
 		if f.types&other.types == 0 || (f.types^other.types)&exclusiveTypes != 0 {
 			return false
@@ -608,6 +661,10 @@ func (f *features) sameProduct(other *features, weight func(string) float64) boo
 		return slices.Equal(f.platform, other.platform)
 	}
 	if !slices.Equal(f.models, other.models) {
+		return false
+	}
+	// The same motif costs more on a knitted pullover than on a sweatshirt.
+	if f.types&other.types&typeTop != 0 && (f.knit && !f.sweat && other.sweat && !other.knit || f.sweat && !f.knit && other.knit && !other.sweat) {
 		return false
 	}
 	if len(f.models) > 0 && f.types&(typePhone|typeTablet|typeGraphicsCard) != 0 {
