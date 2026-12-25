@@ -40,6 +40,11 @@ func TestHardComparisons(t *testing.T) {
 		{"Air Jordan 1 Low Travis Scott", "Jordan", "42", 900, 3},
 	}
 	perfume := []stock{{"Dior Sauvage Eau de Parfum 100ml", "Dior", "", 90, 14}, {"Dior Sauvage 60 ml", "Dior", "", 60, 14}}
+	ralph := []stock{
+		{"Polo Ralph Lauren T-Shirt Navy", "Ralph Lauren", "M", 25, 14}, {"Polo Ralph Lauren Poloshirt Navy", "Ralph Lauren", "M", 25, 14},
+		{"Polo Ralph Lauren Pufferjacke Navy", "Ralph Lauren", "M", 110, 14},
+	}
+	bears := []stock{{"Polo Bear Strickpullover Ralph Lauren", "Ralph Lauren", "M", 120, 14}}
 	for _, tc := range []struct {
 		name   string
 		stocks []stock
@@ -84,6 +89,17 @@ func TestHardComparisons(t *testing.T) {
 		{"LEGO set", []stock{{"Lego Star Wars 75192", "LEGO", "", 600, 14}}, stock{"LEGO 75192 Star Wars", "LEGO", "", 450, 1}, 600, true},
 		{"title without a product", []stock{{"Adidas trainers", "adidas", "42", 30, 14}}, stock{"adidas trainers black", "adidas", "42", 18, 1}, 30, false},
 		{"copies set no market price", []stock{{"Louis Vuitton Neverfull Tasche", "Louis Vuitton", "", 90, 20}}, stock{"Louis Vuitton Neverfull Tasche", "Louis Vuitton", "", 60, 1}, none, false},
+
+		{"polo in a brand is no shirt", ralph, stock{"Polo Ralph Lauren Puffer Winterjacke Navy", "Ralph Lauren", "M", 100, 1}, 110, false},
+		{"polo shirt", ralph, stock{"Ralph Lauren Polo Navy", "Ralph Lauren", "M", 25, 1}, 25, false},
+		{"light jacket is no down jacket", ralph, stock{"Ralph Lauren Jacke Navy", "Ralph Lauren", "M", 60, 1}, none, false},
+		{"down waistcoat is no down jacket", ralph, stock{"Ralph Lauren Daunenweste Navy", "Ralph Lauren", "M", 60, 1}, none, false},
+		{"old money is a style", []stock{{"Polo Ralph Lauren T-Shirt Old Money", "Ralph Lauren", "M", 40, 14}},
+			stock{"Ralph Lauren T-Shirt Old Money Style", "Ralph Lauren", "M", 25, 1}, 40, false},
+		{"knit is a material", []stock{{"Ralph Lauren Knit Sweater", "Ralph Lauren", "M", 40, 14}},
+			stock{"Ralph Lauren Knit Sweater", "Ralph Lauren", "M", 25, 1}, 40, false},
+		{"motif", bears, stock{"Polo Ralph Lauren Polo Bear Strickpullover", "Ralph Lauren", "M", 80, 1}, 120, true},
+		{"motif on a sweatshirt is no knit", bears, stock{"Polo Ralph Lauren Bear Sweatshirt", "Ralph Lauren", "M", 80, 1}, 120, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			price := tc.item.euros * 100
