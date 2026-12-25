@@ -61,6 +61,26 @@ func ImplausiblyCheap(listing Listing) bool {
 	return belowPriceFloor(listing, &item)
 }
 
+// compoundEnds are words that brands end in and that sellers write separately
+// without any intent, as in "Spider-Man" or "Play-Station".
+var compoundEnds = wordSet("man boy station mobil land ball bull wear line works wheels bear star")
+
+// DisguisedBrand reports a title that breaks up the brand it is filed under, as
+// in "asi-cs" for Asics. Sellers of copies do this to escape brand checks.
+func DisguisedBrand(title, brand string) bool {
+	brandTokens := tokenize(brand)
+	for _, word := range strings.Fields(fold(title)) {
+		parts := tokenize(word)
+		if len(parts) < 2 || has(compoundEnds, parts[len(parts)-1]) {
+			continue
+		}
+		if joined := strings.Join(parts, ""); len(joined) >= 4 && slices.Contains(brandTokens, joined) {
+			return true
+		}
+	}
+	return false
+}
+
 func belowPriceFloor(listing Listing, item *features) bool {
 	if item.special != 0 {
 		return false

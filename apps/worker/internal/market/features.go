@@ -18,6 +18,7 @@ type features struct {
 	brand    []string // sorted, unique, folded
 	types    typeSet
 	special  specialSet
+	name     string   // the word in front of a shoe's model number, such as "kayano" in "Kayano 14"
 	models   []string // sorted model numbers such as "14", "3060", "jordan4"
 	variants []string // sorted model variants such as "pro", "max", "ti"
 	platform []string // sorted game platforms
@@ -286,6 +287,7 @@ func extractFeatures(listing Listing) features {
 	// it from a list and get it wrong, so the title wins when it names one.
 	titleTokens = withoutSize(titleTokens, listing.Size)
 	result.addModels(titleTokens)
+	result.name = modelName(titleTokens, brandTokens, result.types)
 	if len(result.models) == 0 && result.types&typeGame == 0 {
 		result.addModels(brandTokens)
 	}
@@ -584,6 +586,51 @@ func (f *features) addModels(tokens []string) {
 	}
 }
 
+// modelName returns the word that a shoe's model number belongs to. "Gel Kayano
+// 14" and "Gel Trabuco 14" share everything but this word.
+func modelName(tokens, brand []string, types typeSet) string {
+	if types&^typeShoes != 0 {
+		return ""
+	}
+	for index, token := range tokens {
+		if index == 0 || !isModelNumber(token) {
+			continue
+		}
+		name := tokens[index-1]
+		if len(name) < 4 || strings.IndexFunc(name, unicode.IsDigit) >= 0 || typeWords[name] != 0 || has(genericWords, name) ||
+			has(sizeWords, name) || has(kidsWords, name) || slices.Contains(brand, name) {
+			return ""
+		}
+		return name
+	}
+	return ""
+}
+
+// sameName accepts typing errors such as "Kaynao" for "Kayano".
+func sameName(a, b string) bool {
+	return a == "" || b == "" || a == b || editDistance(a, b) <= 2
+}
+
+func editDistance(a, b string) int {
+	row := make([]int, len(b)+1)
+	for index := range row {
+		row[index] = index
+	}
+	for i := 1; i <= len(a); i++ {
+		diagonal := row[0]
+		row[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := diagonal
+			if a[i-1] != b[j-1] {
+				cost++
+			}
+			diagonal = row[j]
+			row[j] = min(cost, row[j]+1, row[j-1]+1)
+		}
+	}
+	return row[len(b)]
+}
+
 // isModelNumber reports whether a word identifies a product generation, as in
 // "iPhone 14" or "RTX 3060", rather than a year, size or capacity.
 func isModelNumber(token string) bool {
@@ -607,7 +654,10 @@ func (f *features) comparable(other *features) bool {
 	if (f.vest != other.vest || f.padded != other.padded) && f.types&other.types&typeJacket != 0 {
 		return false
 	}
-	if f.types != other.types {
+	// "Baskets Kayano 14" and "Kayano 14" are the same shoe. The shared model
+	// number says what the shorter title leaves out.
+	shoeByModel := f.types|other.types == typeShoes && intersects(f.models, other.models)
+	if f.types != other.types && !shoeByModel {
 		if f.types&other.types == 0 || (f.types^other.types)&exclusiveTypes != 0 {
 			return false
 		}
@@ -660,7 +710,7 @@ func (f *features) sameProduct(other *features, weight func(string) float64) boo
 	if f.types&typeConsole != 0 {
 		return slices.Equal(f.platform, other.platform)
 	}
-	if !slices.Equal(f.models, other.models) {
+	if !slices.Equal(f.models, other.models) || !sameName(f.name, other.name) {
 		return false
 	}
 	// The same motif costs more on a knitted pullover than on a sweatshirt.

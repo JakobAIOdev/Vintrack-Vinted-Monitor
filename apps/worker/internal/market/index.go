@@ -20,6 +20,7 @@ const (
 	minSimilarityNoBrand = 0.55 // listings without any brand to anchor them
 	rareWordDocuments    = 2
 	maxComparables       = 30
+	maxSameProduct       = 80 // more are welcome when they name the same product
 	minComparables       = 8
 	minSameProduct       = 6 // fewer are enough when they name the same product
 	maxPerSeller         = 2
@@ -30,8 +31,9 @@ const (
 	// comparables disagree too much and no estimate is given.
 	maxLogSpread = 0.80
 	// highConfidenceRange is the same limit for calling something a deal:
-	// P75 at most ~1.6 times P25.
-	highConfidenceRange = 0.45
+	// P75 at most ~1.7 times P25. Popular sneakers in one condition already
+	// spread by ~1.6.
+	highConfidenceRange = 0.55
 
 	// Shares of the product words two titles must have in common to name the
 	// same product, seen from the item and from the comparable.
@@ -89,7 +91,8 @@ type entry struct {
 	categories []int
 	condition  Condition
 	logPrice   float64
-	// implausible marks a price no genuine item of the brand has.
+	// implausible marks a price no genuine item of the brand has, or a title
+	// that hides the brand. Neither is evidence for a market price.
 	implausible bool
 }
 
@@ -172,7 +175,7 @@ func newEntry(listing Listing) *entry {
 		condition:  ParseCondition(listing.Condition),
 		logPrice:   math.Log(float64(listing.PriceMinor)),
 	}
-	item.implausible = belowPriceFloor(listing, &item.features)
+	item.implausible = belowPriceFloor(listing, &item.features) || DisguisedBrand(listing.Title, listing.Brand)
 	return item
 }
 
@@ -326,6 +329,10 @@ func (r *regionIndex) similar(target *entry, now time.Time) []match {
 // thing ten times is one opinion on its price.
 func selectMatches(matches []match, target *entry, sameOnly bool) []match {
 	perSeller := make(map[int64]int)
+	limit := maxComparables
+	if sameOnly {
+		limit = maxSameProduct
+	}
 	var kept []match
 	for _, candidate := range matches {
 		if sameOnly && !candidate.same {
@@ -338,7 +345,7 @@ func selectMatches(matches []match, target *entry, sameOnly bool) []match {
 			perSeller[seller]++
 		}
 		kept = append(kept, candidate)
-		if len(kept) == maxComparables {
+		if len(kept) == limit {
 			break
 		}
 	}

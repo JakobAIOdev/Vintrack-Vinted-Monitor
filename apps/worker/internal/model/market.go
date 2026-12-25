@@ -15,6 +15,7 @@ const (
 	RiskSignalNewSellerLowPrice = "new_seller_low_price"
 	RiskSignalImplausiblePrice  = "implausible_price"
 	RiskSignalFraudProne        = "fraud_prone_low_price"
+	RiskSignalDisguisedBrand    = "disguised_brand"
 )
 
 var riskSignalLabels = map[string]string{
@@ -23,6 +24,7 @@ var riskSignalLabels = map[string]string{
 	RiskSignalNewSellerLowPrice: "New seller with a price well below market",
 	RiskSignalImplausiblePrice:  "Price is too low for a genuine item of this brand",
 	RiskSignalFraudProne:        "Low price for a product that is often faked or used for scams",
+	RiskSignalDisguisedBrand:    "Title breaks up the brand name, which is common for copies",
 }
 
 // RiskSignalLabel returns the member-facing explanation of a signal code.

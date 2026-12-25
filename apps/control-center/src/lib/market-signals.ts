@@ -31,6 +31,8 @@ const RISK_SIGNAL_LABELS: Record<string, string> = {
     implausible_price: "Price is too low for a genuine item of this brand",
     fraud_prone_low_price:
         "Low price for a product that is often faked or used for scams",
+    disguised_brand:
+        "Title breaks up the brand name, which is common for copies",
 };
 
 export const RISK_DISCLAIMER =

@@ -33,7 +33,7 @@ var negationTerms = map[string]struct{}{
 
 const (
 	fraudProneDiscountPercent    = 20
-	newSellerLowPricePercent     = 70 // price at most 70 % of the median
+	newSellerLowPricePercent     = 80 // the same 20 % that would make it a deal
 	newSellerMaxRatings          = 3  // fewer reviews than this counts as new
 	riskMarketMinimumMedianEuros = 20 // ignore cheap items
 )
@@ -52,6 +52,9 @@ func evaluateRiskSignals(item model.Item) []string {
 	var signals []string
 	if mentionsReplicaTerms(item.Title, item.Brand) {
 		signals = append(signals, model.RiskSignalReplicaKeywords)
+	}
+	if market.DisguisedBrand(item.Title, item.Brand) {
+		signals = append(signals, model.RiskSignalDisguisedBrand)
 	}
 	listing := market.Listing{Title: item.Title, Brand: item.Brand, Size: item.Size, PriceMinor: item.PriceMinor, Currency: item.Currency}
 	if item.PriceMinor > 0 && market.ImplausiblyCheap(listing) {
