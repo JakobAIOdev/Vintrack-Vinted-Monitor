@@ -243,6 +243,49 @@ func TestReferencePageFailureBacksOff(t *testing.T) {
 	}
 }
 
+func TestReferencePageWaitsForAFreeProxySlot(t *testing.T) {
+	engine := marketTestEngine("de")
+	engine.fetcher = &referenceFetcher{status: 200}
+	state := &clientState{client: &Client{ProxyURL: "http://198.18.3.10:8080"}, nextAdmission: time.Now().Add(150 * time.Millisecond)}
+	pool := &ClientPool{states: []*clientState{state}, maxRequestsPerSecond: 0.5, sharedAdmission: &sharedProxyAdmission{}}
+	pacer := newFreeProxyRegionPacer("de", freeProxyPacingPolicy{MaxRequestsPerProxySecond: 0.5, MaxAdmissionDelayMS: 20})
+	pacer.nextAdmission = time.Now().Add(100 * time.Millisecond) // the region's budget is taken as well
+	if _, status, err, sent := engine.fetchMarketReference(context.Background(), 1, "", pool, "www.vinted.de", pacer); !sent || status != 200 || err != nil {
+		t.Fatalf("sent = %v, status = %d, err = %v", sent, status, err)
+	}
+	if pacer.admitted != 1 {
+		t.Fatalf("admissions = %d, want one slot for one request", pacer.admitted)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+	if client := acquireReferenceClient(ctx, 1, pool, nil); client != nil {
+		t.Fatal("a session was used before its rate limit allowed it")
+	}
+}
+
+func TestUnsentReferenceIsRetriedSoon(t *testing.T) {
+	references, now := newMarketReferences(), time.Now()
+	for want := 1; want <= 2; want++ {
+		if !references.claim("a", now) {
+			t.Fatal("not due")
+		}
+		if missed := references.postpone("a", now); missed != want {
+			t.Fatalf("missed = %d, want %d", missed, want)
+		}
+		if references.claim("a", now.Add(marketReferenceBusyRetry-time.Second)) {
+			t.Fatal("retried without a pause")
+		}
+		now = now.Add(marketReferenceBusyRetry)
+	}
+	references.sent("a")
+	if missed := references.postpone("a", now); missed != 1 {
+		t.Fatalf("missed = %d after a request left", missed)
+	}
+	if got := references.page("a"); got != 1 {
+		t.Fatalf("page = %d, an unsent request must not skip one", got)
+	}
+}
+
 func TestNormalizeCatalogItemsReadsConditionWithoutSize(t *testing.T) {
 	items := []model.VintedItem{
 		{ItemBox: model.VintedItemBox{FirstLine: "Apple iPhone 14", SecondLine: "Sehr gut"}},

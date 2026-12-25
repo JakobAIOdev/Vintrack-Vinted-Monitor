@@ -26,9 +26,14 @@ const (
 	// enough comparables within minutes instead of a day.
 	marketReferenceWarmupPages    = 3
 	marketReferenceWarmupInterval = time.Minute
-	marketReferenceBusyRetry      = time.Minute
-	marketReferenceSpacing        = 2 * time.Second
-	marketReferenceTimeout        = 8 * time.Second
+	// A crowded proxy pool rarely has a slot free at the first look, so a
+	// page queues for one like any monitor does, and soon tries again.
+	marketReferenceSlotWait  = 10 * time.Second
+	marketReferenceSlotPoll  = 50 * time.Millisecond
+	marketReferenceBusyRetry = 15 * time.Second
+	marketReferenceMissedLog = 5
+	marketReferenceSpacing   = 2 * time.Second
+	marketReferenceTimeout   = 8 * time.Second
 
 	// Product lookups search for one detected product the index knows too
 	// little about. At most one per region and spacing, whatever the number of
@@ -42,13 +47,15 @@ type marketReferences struct {
 	mu        sync.Mutex
 	nextFetch map[string]time.Time
 	fetched   map[string]int
+	// missed counts the attempts in a row that got no proxy slot.
+	missed    map[string]int
 	nextStart time.Time
 	// nextLookup spaces product lookups per region.
 	nextLookup map[string]time.Time
 }
 
 func newMarketReferences() *marketReferences {
-	return &marketReferences{nextFetch: make(map[string]time.Time), fetched: make(map[string]int), nextLookup: make(map[string]time.Time)}
+	return &marketReferences{nextFetch: make(map[string]time.Time), fetched: make(map[string]int), missed: make(map[string]int), nextLookup: make(map[string]time.Time)}
 }
 
 // claim reserves a due search for one caller. The reservation doubles as the
@@ -66,6 +73,7 @@ func (r *marketReferences) claim(key string, now time.Time) bool {
 			if at.Before(now) {
 				delete(r.nextFetch, other)
 				delete(r.fetched, other)
+				delete(r.missed, other)
 			}
 		}
 	}
@@ -75,6 +83,22 @@ func (r *marketReferences) claim(key string, now time.Time) bool {
 func (r *marketReferences) schedule(key string, at time.Time) {
 	r.mu.Lock()
 	r.nextFetch[key] = at
+	r.mu.Unlock()
+}
+
+// postpone plans a prompt retry after an attempt without a proxy slot and
+// reports how many attempts in a row have missed one.
+func (r *marketReferences) postpone(key string, now time.Time) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.nextFetch[key] = now.Add(marketReferenceBusyRetry)
+	r.missed[key]++
+	return r.missed[key]
+}
+
+func (r *marketReferences) sent(key string) {
+	r.mu.Lock()
+	delete(r.missed, key)
 	r.mu.Unlock()
 }
 
@@ -169,12 +193,13 @@ func (e *Engine) maybeFetchMarketReference(monitor model.Monitor, query string, 
 		interval = marketReferenceBroadInterval
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(e.jobsCtx, marketReferenceTimeout)
-		defer cancel()
-		items, status, err, sent := e.fetchMarketReference(ctx, monitor.ID, url, pool, domain, pacer)
+		items, status, err, sent := e.fetchMarketReference(e.jobsCtx, monitor.ID, url, pool, domain, pacer)
+		if !sent {
+			e.postponeMarketReference(monitor.Region, key)
+			return
+		}
+		e.market.references.sent(key)
 		switch {
-		case !sent:
-			e.market.references.schedule(key, time.Now().Add(marketReferenceBusyRetry))
 		case err != nil || status != 200:
 			// Transport errors can carry the proxy address, so only the class is logged.
 			log.Printf("[market:%s] reference page failed (status=%d, transport_error=%t)", monitor.Region, status, err != nil)
@@ -186,29 +211,73 @@ func (e *Engine) maybeFetchMarketReference(monitor model.Monitor, query string, 
 	}()
 }
 
+// postponeMarketReference retries a request that never left. Without the log a
+// saturated pool would look like a search that has no comparable listings.
+func (e *Engine) postponeMarketReference(region, key string) {
+	if missed := e.market.references.postpone(key, time.Now()); missed%marketReferenceMissedLog == 0 {
+		log.Printf("[market:%s] a price comparison found no free proxy slot %d times in a row", region, missed)
+	}
+}
+
 func (e *Engine) fetchMarketReference(ctx context.Context, monitorID int, url string, pool *ClientPool, domain string, pacer *freeProxyRegionPacer) (items []model.VintedItem, status int, err error, sent bool) {
 	if pool == nil {
-		items, status, err = e.fetcher.FetchCatalog(ctx, nil, url, domain)
+		fetchCtx, cancel := context.WithTimeout(ctx, marketReferenceTimeout)
+		defer cancel()
+		items, status, err = e.fetcher.FetchCatalog(fetchCtx, nil, url, domain)
 		return items, status, err, true
 	}
-	if pacer != nil {
-		// The negative ID keeps this request out of the monitor's own schedule
-		// while it still uses up the region's shared budget.
-		if _, admitted := pacer.admit(ctx, -monitorID, 0, pool.Size()); !admitted {
-			return nil, 0, nil, false
-		}
-	}
-	client := pool.AcquireRoundRobin()
+	waitCtx, cancelWait := context.WithTimeout(ctx, marketReferenceSlotWait)
+	client := acquireReferenceClient(waitCtx, monitorID, pool, pacer)
+	cancelWait()
 	if client == nil {
 		return nil, 0, nil, false
 	}
+	fetchCtx, cancelFetch := context.WithTimeout(ctx, marketReferenceTimeout)
+	defer cancelFetch()
 	started := time.Now()
-	items, status, err = e.fetcher.FetchCatalog(ctx, client, url, domain)
+	items, status, err = e.fetcher.FetchCatalog(fetchCtx, client, url, domain)
 	pool.Report(client, status, time.Since(started), err)
 	if pacer != nil {
 		pacer.recordResult(status, err == nil && status == 200, pool.Size())
 	}
 	return items, status, err, true
+}
+
+// acquireReferenceClient waits for a slot in the region's shared budget and
+// then for a session, within the same limits as every monitor. It returns nil
+// when the context ends first.
+func acquireReferenceClient(ctx context.Context, monitorID int, pool *ClientPool, pacer *freeProxyRegionPacer) *Client {
+	if pacer != nil {
+		for {
+			// The negative ID keeps this request out of the monitor's own
+			// schedule while it still uses up the region's shared budget.
+			if _, admitted := pacer.admit(ctx, -monitorID, 0, pool.Size()); admitted {
+				break
+			}
+			if !waitForReferenceSlot(ctx) {
+				return nil
+			}
+		}
+	}
+	for {
+		if client := pool.AcquireRoundRobin(); client != nil {
+			return client
+		}
+		if !waitForReferenceSlot(ctx) {
+			return nil
+		}
+	}
+}
+
+func waitForReferenceSlot(ctx context.Context) bool {
+	timer := time.NewTimer(marketReferenceSlotPoll)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
 }
 
 // maybeLookupProduct searches once for the product of a detected item when the
@@ -238,13 +307,14 @@ func (e *Engine) maybeLookupProduct(monitor model.Monitor, vintedItem model.Vint
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(e.jobsCtx, marketReferenceTimeout)
-		defer cancel()
-		items, status, err, sent := e.fetchMarketReference(ctx, monitor.ID, url, pool, domain, pacer)
-		if !sent || err != nil || status != 200 {
-			if sent {
-				log.Printf("[market:%s] product lookup failed (status=%d, transport_error=%t)", monitor.Region, status, err != nil)
-			}
+		items, status, err, sent := e.fetchMarketReference(e.jobsCtx, monitor.ID, url, pool, domain, pacer)
+		if !sent {
+			e.postponeMarketReference(monitor.Region, key)
+			return
+		}
+		e.market.references.sent(key)
+		if err != nil || status != 200 {
+			log.Printf("[market:%s] product lookup failed (status=%d, transport_error=%t)", monitor.Region, status, err != nil)
 			return // claim already set the retry time
 		}
 		e.addMarketListings(monitor, items, time.Now())
