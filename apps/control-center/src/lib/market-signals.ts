@@ -33,6 +33,8 @@ const RISK_SIGNAL_LABELS: Record<string, string> = {
         "Low price for a product that is often faked or used for scams",
     disguised_brand:
         "Title breaks up the brand name, which is common for copies",
+    mass_offer:
+        "Many accounts keep posting this title, which is common for copies",
 };
 
 export const RISK_DISCLAIMER =

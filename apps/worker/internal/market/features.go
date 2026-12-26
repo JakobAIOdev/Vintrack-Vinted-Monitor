@@ -27,6 +27,7 @@ type features struct {
 	grade    string   // trading card grade such as "psa10"
 	volume   int      // millilitres, rounded
 	capacity int      // gigabytes
+	shoe     bool     // shoes, told by the title or by a shoe size
 	leather  bool
 	kids     bool
 	vest     bool // a jacket without sleeves
@@ -145,6 +146,7 @@ var (
 	gameWords      = wordSet("jeu jeux game games spiel spiele juego juegos gioco giochi gra gry jogo jogos hra hry joc spel")
 	consoleNeutral = wordSet("sony nintendo microsoft playstation disc disk disque disco digital digitale edition slim pro oled lite tb gb go one series x s fat standard version bundle v1 v2 modell model konsola")
 	fauxWords      = wordSet("faux fake kunst kunstleder kunstledermantel imitation imitat eco vegan vegane pu simili similicuir polipiel ecopelle finta synthetic synthetisch sztuczna")
+	shoePartWords  = wordSet("lacets laces schnursenkel lacci cordones veters insoles semelles einlegesohlen solette plantillas inlegzolen")
 	leatherWords   = wordSet("leder leather cuir pelle skora skory skorzana skorzany cuero couro kozeny piele lader echtleder lederjacke lederhose ledermantel lederweste lederrock leerjas lambskin lammleder suede wildleder daim")
 	collabPhrases  = []string{"travis scott", "off white", "fragment", "sacai", "union la", "stussy", "a ma maniere", "kaws", "tom sachs", "supreme", "dior", "comme des garcons", "patta", "concepts", "ben jerry", "ben and jerry", "chunky dunky", "swarovski", "takashi murakami", "yayoi kusama", "nike sb", "undefeated", "aime leon dore", "jjjjound", "palace", "corteiz", "bad bunny", "pharrell", "wales bonner", "kith", "drake", "nocta"}
 	collabTokens   = phraseList(collabPhrases...)
@@ -201,6 +203,8 @@ var genericWords = wordSet(`
 	gen generation set item items pcs pair paar paire paio
 	zipper reissverschluss knit knitted strick gestrickt maille fit custom slim regular relaxed loose oversize oversized button up look
 	classic classics classique classico klassik klassisch klassische klassischer klassiker preppy casual streetwear chic elegant elegante premium
+	argent argente argentee argentes argentees argento argentato argentata plata plateado plateada srebrny srebrne zilver zilveren prata prateado silbern
+	dore doree dores dorees dorato dorata oro dorado gouden zloty noirs noires blanches blancs grises bleues roses rouges vertes fuchsia fushia pinke rosane bordeaux turquoise
 	raye rayee rayures righe stripe stripes striped streifen gestreift gestreifte gestreifter
 `)
 
@@ -400,6 +404,10 @@ func findSpecials(tokens []string) specialSet {
 			inclusion = index
 		}
 		kind := specialWords[token]
+		// "Lacets New Balance 530" is no pair of shoes, which come with laces.
+		if index < 3 && has(shoePartWords, token) {
+			kind |= specialAccessory
+		}
 		if kind == 0 && len(token) >= 6 {
 			for _, rule := range specialSuffixes {
 				if strings.HasSuffix(token, rule.suffix) {
@@ -500,9 +508,11 @@ func (f *features) addMeasures(title string, tokens []string, size string) {
 	}
 	// Shoe sizes come without a unit; clothing in small numbers is a waist.
 	if found := bareSizePattern.FindStringSubmatch(strings.TrimSpace(size)); found != nil && f.types&clothingTypes == 0 {
-		if value, _ := strconv.Atoi(found[1]); value >= 16 && value <= 34 {
+		value, _ := strconv.Atoi(found[1])
+		if value >= 16 && value <= 34 {
 			f.kids = true
 		}
+		f.shoe = f.types == 0 && value >= 16 && value <= 50
 	}
 	if found := volumePattern.FindStringSubmatch(title + " " + size); found != nil {
 		value, _ := strconv.Atoi(found[1])
@@ -537,6 +547,7 @@ func (f *features) addMeasures(title string, tokens []string, size string) {
 		}
 	}
 	f.leather = f.leather && !faux
+	f.shoe = f.shoe && f.types == 0 || f.types == typeShoes
 }
 
 // withoutSize drops the size from a title, so "Jordan 1 Größe 42" and "Jordan 1
@@ -735,6 +746,23 @@ func (f *features) sameProduct(other *features, weight func(string) float64) boo
 		return len(f.models) > 0 && len(other.identity) == 0
 	}
 	return shared >= sameProductShare*own && shared >= sameProductShareOther*theirs
+}
+
+// sameShoe reports whether two comparable listings are the same model of shoe.
+// Its number and name settle that; the rest of a title is the color, the
+// material or praise, in many languages.
+func (f *features) sameShoe(other *features) bool {
+	return f.shoe && other.shoe && len(f.models) > 0 && slices.Equal(f.models, other.models) &&
+		(numberNamesShoe(f.models) || f.name != "" && other.name != "" && sameName(f.name, other.name))
+}
+
+// numberNamesShoe reports whether a model number says enough without a name.
+// A brand has one 530 or 2002R, but a 14 in several series. Jordans and Air
+// Force carry one number for editions of very different value.
+func numberNamesShoe(models []string) bool {
+	return slices.ContainsFunc(models, func(model string) bool {
+		return len(model) >= 3 && !strings.HasPrefix(model, "jordan") && !strings.HasPrefix(model, "force")
+	})
 }
 
 // brandsMatch accepts the same brand and its sub-labels, such as Ralph Lauren
