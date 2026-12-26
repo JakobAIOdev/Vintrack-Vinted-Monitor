@@ -172,6 +172,33 @@ func TestShoesAreComparedByTheirModel(t *testing.T) {
 	}
 }
 
+func TestShoeTitlesMayAddColorsAndPraise(t *testing.T) {
+	plain := stock{"Asics Gel Kayano 14", "Asics", "42", 60, 14}
+	for _, tc := range []struct {
+		name   string
+		stocks []stock
+		title  string
+		median int64 // 0 when nothing may be compared with high confidence
+	}{
+		{"colors and praise", []stock{plain}, "Asics Gel-Kayano 14 argentées / violet (plum) – superbe paire peu portée", 60},
+		{"another model with the same number", []stock{plain}, "Asics Gel Trabuco 14 argentées", 0},
+		{"laces for the shoe", []stock{plain}, "Lacets Asics Gel Kayano 14", 0},
+		{"limited edition", []stock{plain}, "Asics Gel Kayano 14 JJJJound", 0},
+		{"a color with enough offers has its own price", []stock{plain, {"Asics Gel Kayano 14 White Graphite Grey", "Asics", "42", 90, 16}},
+			"Asics Gel-Kayano 14 White Graphite Grey", 90},
+		{"a color with few offers has not", []stock{plain, {"Asics Gel Kayano 14 Jasper Metropolis", "Asics", "42", 90, 6}},
+			"Asics Gel-Kayano 14 Jasper Metropolis", 60},
+	} {
+		estimate := indexOf(tc.stocks...).Estimate("de", Listing{
+			ID: 1, SellerID: 1, Title: tc.title, Brand: "Asics", Size: "42", Condition: "Sehr gut", PriceMinor: 3000, Currency: "EUR", SeenAt: time.Now(),
+		}, time.Now())
+		reliable := estimate != nil && estimate.Confidence == ConfidenceHigh
+		if tc.median == 0 && reliable || tc.median > 0 && (!reliable || estimate.MedianMinor < tc.median*90 || estimate.MedianMinor > tc.median*115) {
+			t.Errorf("%s: estimate = %+v, want a median near %d EUR", tc.name, estimate, tc.median)
+		}
+	}
+}
+
 func TestDisguisedBrand(t *testing.T) {
 	for _, tc := range []struct {
 		title, brand string

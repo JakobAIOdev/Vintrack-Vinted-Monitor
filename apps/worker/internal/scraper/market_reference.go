@@ -298,7 +298,8 @@ func (e *Engine) maybeLookupProduct(monitor model.Monitor, vintedItem model.Vint
 		return
 	}
 	query := market.ProductQuery(listing)
-	if query == "" {
+	// Copies get no estimate, whatever a search would find.
+	if query == "" || market.DisguisedBrand(listing.Title, listing.Brand) || e.market.index.MassOffer(monitor.Region, listing) {
 		return
 	}
 	url := marketLookupURL(monitor, query, listing.PriceMinor)

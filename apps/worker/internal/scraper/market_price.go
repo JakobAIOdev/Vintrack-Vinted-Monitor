@@ -236,6 +236,9 @@ func (e *Engine) applyMarketPrice(item *model.Item, monitor model.Monitor, vinte
 	if e == nil || e.market == nil {
 		return
 	}
+	if e.market.index.MassOffer(monitor.Region, listing) {
+		item.RiskSignals = append(item.RiskSignals, model.RiskSignalMassOffer)
+	}
 	estimate := e.market.index.Estimate(monitor.Region, listing, now)
 	if estimate == nil {
 		return

@@ -97,6 +97,16 @@ func TestDisguisedBrandIsAHintWithoutAnyPrice(t *testing.T) {
 	}
 }
 
+func TestMassOfferHintSurvivesTheSellerCheck(t *testing.T) {
+	item := model.Item{Title: "New Balance 530 lowmel sand kokoa 38", Brand: "New Balance", PriceMinor: 3500, Currency: "EUR", RiskSignals: []string{model.RiskSignalMassOffer}}
+	for range 2 {
+		applyRiskSignals(&item)
+		if !reflect.DeepEqual(item.RiskSignals, []string{model.RiskSignalMassOffer}) {
+			t.Fatalf("signals = %v", item.RiskSignals)
+		}
+	}
+}
+
 func TestFraudProneBrandsAreNeverPlainDeals(t *testing.T) {
 	estimate := &model.MarketEstimate{MedianMinor: 40000, P25Minor: 36000, P75Minor: 45000, SampleSize: 12, Confidence: "high", Deal: true}
 	item := model.Item{Title: "Marmont Tasche", Brand: "Gucci", PriceMinor: 28000, Currency: "EUR", MarketEstimate: estimate}

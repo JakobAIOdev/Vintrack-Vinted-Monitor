@@ -22,6 +22,7 @@ const (
 	maxComparables       = 30
 	maxSameProduct       = 80 // more are welcome when they name the same product
 	minComparables       = 8
+	minSameColor         = 15
 	minSameProduct       = 6 // fewer are enough when they name the same product
 	maxPerSeller         = 2
 	exampleCount         = 4
@@ -99,6 +100,7 @@ type entry struct {
 	// implausible marks a price no genuine item of the brand has, or a title
 	// that hides the brand. Neither is evidence for a market price.
 	implausible bool
+	wording     string // see wordingOf
 }
 
 // Index keeps recent listings per region. It is safe for concurrent use.
@@ -113,6 +115,8 @@ type regionIndex struct {
 	// documents counts the listings each word occurs in, so rare words such as
 	// a model name weigh more than "black" or "size".
 	documents map[string]int
+	// wordings finds one title that many accounts offer over and over.
+	wordings map[string]*wordingUse
 }
 
 func NewIndex() *Index {
@@ -125,7 +129,7 @@ func (x *Index) region(name string, create bool) *regionIndex {
 	defer x.mu.Unlock()
 	region := x.regions[name]
 	if region == nil && create {
-		region = &regionIndex{entries: make(map[int64]*entry), documents: make(map[string]int)}
+		region = &regionIndex{entries: make(map[int64]*entry), documents: make(map[string]int), wordings: make(map[string]*wordingUse)}
 		x.regions[name] = region
 	}
 	return region
@@ -163,6 +167,7 @@ func (x *Index) Add(regionName string, listings []Listing) []Listing {
 		for _, token := range item.features.tokens {
 			region.documents[token]++
 		}
+		region.countWording(item, 1)
 		changed = append(changed, listing)
 	}
 	// Evicting in batches keeps the sort rare.
@@ -181,6 +186,7 @@ func newEntry(listing Listing) *entry {
 		logPrice:   math.Log(float64(listing.PriceMinor)),
 	}
 	item.implausible = belowPriceFloor(listing, &item.features) || DisguisedBrand(listing.Title, listing.Brand)
+	item.wording = wordingOf(&item.features)
 	return item
 }
 
@@ -196,6 +202,7 @@ func (r *regionIndex) remove(id int64) {
 			r.documents[token]--
 		}
 	}
+	r.countWording(existing, -1)
 	delete(r.entries, id)
 }
 
@@ -228,7 +235,8 @@ type match struct {
 	entry      *entry
 	similarity float64
 	logPrice   float64
-	same       bool
+	same       bool // names the same product in much the same words
+	model      bool // is the same shoe, whatever else the title says
 }
 
 // Estimate compares an item with similar listings in its region. It returns
@@ -247,9 +255,22 @@ func (x *Index) Estimate(regionName string, item Listing, now time.Time) *Estima
 	if region == nil || target.features.special&incomparable != 0 {
 		return nil
 	}
+	// Copies have no market price, and next to the genuine product each of
+	// them would look like a bargain.
+	if DisguisedBrand(item.Title, item.Brand) || x.MassOffer(regionName, item) {
+		return nil
+	}
 	matches := region.similar(target, now)
 	if target.features.identifiable() {
 		same := selectMatches(matches, target, true)
+		// Some colors of a shoe cost more than others. With enough offers a
+		// color has a price of its own, otherwise the shoe has to do.
+		if len(same) < minSameColor && target.features.shoe {
+			for index := range matches {
+				matches[index].same = matches[index].same || matches[index].model
+			}
+			same = selectMatches(matches, target, true)
+		}
 		if len(same) >= minSameProduct {
 			if estimate := summarize(same, true); estimate != nil {
 				return estimate
@@ -296,7 +317,8 @@ func (r *regionIndex) similar(target *entry, now time.Time) []match {
 	var matches []match
 	for id, candidate := range r.entries {
 		if id == target.listing.ID || candidate.implausible || now.Sub(candidate.listing.SeenAt) > ListingMaxAge ||
-			!target.features.comparable(&candidate.features) || !categoriesMatch(target.categories, candidate.categories) {
+			!target.features.comparable(&candidate.features) || !categoriesMatch(target.categories, candidate.categories) ||
+			r.massOffered(candidate.wording) {
 			continue
 		}
 		shared, candidateNorm := 0.0, 0.0
@@ -312,13 +334,20 @@ func (r *regionIndex) similar(target *entry, now time.Time) []match {
 			continue
 		}
 		similarity := shared / math.Sqrt(targetNorm*candidateNorm)
+		same, model := target.features.sameProduct(&candidate.features, weight), target.features.sameShoe(&candidate.features)
 		if similarity < threshold {
-			continue
+			// A long title shares few of its words with a short one, even
+			// when both name the same shoe.
+			if !model {
+				continue
+			}
+			same, similarity = false, threshold
 		}
 		matches = append(matches, match{
 			entry: candidate, similarity: similarity,
 			logPrice: candidate.logPrice + conditionAdjustment(target.condition, candidate.condition),
-			same:     target.features.sameProduct(&candidate.features, weight),
+			same:     same,
+			model:    model,
 		})
 	}
 	sort.Slice(matches, func(i, j int) bool {

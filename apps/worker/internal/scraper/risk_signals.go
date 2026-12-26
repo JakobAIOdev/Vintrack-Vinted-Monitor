@@ -56,6 +56,11 @@ func evaluateRiskSignals(item model.Item) []string {
 	if market.DisguisedBrand(item.Title, item.Brand) {
 		signals = append(signals, model.RiskSignalDisguisedBrand)
 	}
+	// Set once from the known listings. Later runs, with the seller at hand,
+	// only see the item and keep it.
+	if slices.Contains(item.RiskSignals, model.RiskSignalMassOffer) {
+		signals = append(signals, model.RiskSignalMassOffer)
+	}
 	listing := market.Listing{Title: item.Title, Brand: item.Brand, Size: item.Size, PriceMinor: item.PriceMinor, Currency: item.Currency}
 	if item.PriceMinor > 0 && market.ImplausiblyCheap(listing) {
 		signals = append(signals, model.RiskSignalImplausiblePrice)
