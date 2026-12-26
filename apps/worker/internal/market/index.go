@@ -34,6 +34,11 @@ const (
 	// P75 at most ~1.7 times P25. Popular sneakers in one condition already
 	// spread by ~1.6.
 	highConfidenceRange = 0.55
+	// manySameProduct comparables pin the usual price down even when single
+	// sellers disagree more, so the limit is wider for them: P75 at most ~2
+	// times P25. Without it one odd price decides whether a bargain counts.
+	manySameProduct         = 30
+	highConfidenceRangeMany = 0.70
 
 	// Shares of the product words two titles must have in common to name the
 	// same product, seen from the item and from the comparable.
@@ -363,8 +368,11 @@ func summarize(matches []match, sameProduct bool) *Estimate {
 	if spread > maxLogSpread {
 		return nil
 	}
-	confidence := ConfidenceMedium
-	if sameProduct && spread <= highConfidenceRange {
+	confidence, limit := ConfidenceMedium, highConfidenceRange
+	if len(matches) >= manySameProduct {
+		limit = highConfidenceRangeMany
+	}
+	if sameProduct && spread <= limit {
 		confidence = ConfidenceHigh
 	}
 	return &Estimate{
