@@ -9,12 +9,18 @@
       html,
       body {
         width: 420px;
-        max-width: 100vw;
         height: 600px;
-        max-height: 100vh;
         margin: 0;
         overflow: hidden;
         background: var(--vtc-bg);
+      }
+
+      /* Chrome sizes the popup from the document, so the document itself
+         must not depend on the viewport: that collapses the popup to a dot.
+         Only the body shrinks when the browser grants less room. */
+      body {
+        max-width: 100vw;
+        max-height: 100vh;
       }
 
       #vintrack-companion {

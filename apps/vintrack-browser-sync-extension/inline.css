@@ -279,6 +279,327 @@
   background: rgba(148, 163, 184, 0.16);
 }
 
+/* Relist: a button on the member's own listings, its confirmation dialog and
+   the list of relists that stopped halfway. */
+
+.vtk-relist-card {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  z-index: 3;
+  max-width: calc(100% - 12px);
+  margin: 0;
+  overflow: hidden;
+  padding: 5px 10px;
+  border: 1px solid #0f172a;
+  border-radius: 999px;
+  color: #f8fafc;
+  background: #0f172a;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28);
+  font: 600 12px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 0;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.vtk-relist-card:hover {
+  background: #1e293b;
+}
+
+a.vtk-relist-card {
+  border-color: #0b7a55;
+  background: #0b7a55;
+}
+
+.vtk-relist-item {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  margin: 6px;
+  padding: 7px 12px;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  font: 600 13px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.vtk-relist-item:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.vtk-dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 14px;
+  color: #0f172a;
+  background: #fff;
+  box-shadow: 0 24px 60px rgba(2, 6, 23, 0.35);
+  font: 400 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  text-align: left;
+}
+
+.vtk-dialog::backdrop {
+  background: rgba(2, 6, 23, 0.55);
+}
+
+.vtk-dialog [hidden] {
+  display: none !important;
+}
+
+.vtk-dialog-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+
+.vtk-dialog-intro,
+.vtk-dialog-status {
+  margin: 8px 0 0;
+  color: #475569;
+}
+
+.vtk-dialog-status {
+  margin-top: 14px;
+  color: inherit;
+  font-weight: 600;
+}
+
+.vtk-dialog[data-state="running"] .vtk-dialog-status::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: vtk-spin 800ms linear infinite;
+}
+
+.vtk-dialog[data-state="done"] .vtk-dialog-status {
+  color: #0b7a55;
+}
+
+.vtk-dialog[data-state="open"] .vtk-dialog-status,
+.vtk-dialog[data-state="failed"] .vtk-dialog-status,
+.vtk-dialog-invalid {
+  color: #b42318;
+}
+
+.vtk-dialog-listing {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 10px;
+  background: rgba(148, 163, 184, 0.1);
+}
+
+.vtk-dialog-thumb {
+  width: 56px;
+  height: 64px;
+  flex: 0 0 auto;
+  border-radius: 7px;
+  object-fit: cover;
+}
+
+.vtk-dialog-listing-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.vtk-dialog-listing-copy strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.vtk-dialog-listing-copy span {
+  color: #475569;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.vtk-dialog-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.vtk-dialog-label {
+  font-weight: 600;
+}
+
+.vtk-dialog-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 38px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid rgba(100, 116, 139, 0.6);
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  font: 400 15px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.vtk-dialog-input[aria-invalid="true"] {
+  border-color: #b42318;
+}
+
+.vtk-dialog-steps {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+
+.vtk-dialog-step,
+.vtk-dialog-button {
+  margin: 0;
+  padding: 7px 4px;
+  border: 1px solid rgba(100, 116, 139, 0.45);
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.vtk-dialog-step[aria-pressed="true"] {
+  border-color: #0f172a;
+  color: #f8fafc;
+  background: #0f172a;
+}
+
+.vtk-dialog-invalid {
+  margin: 0;
+  font-size: 12px;
+}
+
+.vtk-dialog-notes {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 0;
+  padding: 0 0 0 18px;
+  color: #475569;
+}
+
+.vtk-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.vtk-dialog-button {
+  padding: 9px 14px;
+  font-size: 13px;
+}
+
+.vtk-dialog-primary {
+  border-color: #0f172a;
+  color: #f8fafc;
+  background: #0f172a;
+}
+
+.vtk-dialog-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.vtk-relist-jobs {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  z-index: 2147483000;
+  display: grid;
+  width: min(340px, calc(100vw - 32px));
+  max-height: 50vh;
+  gap: 10px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 12px;
+  color: #f8fafc;
+  background: #0f172a;
+  box-shadow: 0 14px 34px rgba(2, 6, 23, 0.32);
+  font: 400 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  text-align: left;
+}
+
+.vtk-relist-job {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.vtk-relist-job .vtk-row-copy strong {
+  font-size: 13px;
+}
+
+.vtk-relist-card:focus-visible,
+.vtk-relist-item:focus-visible,
+.vtk-dialog-input:focus-visible,
+.vtk-dialog-step:focus-visible,
+.vtk-dialog-button:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .vtk-dialog {
+    color: #f1f5f9;
+    background: #0f172a;
+  }
+
+  .vtk-dialog-intro,
+  .vtk-dialog-notes,
+  .vtk-dialog-listing-copy span {
+    color: #94a3b8;
+  }
+
+  .vtk-dialog-step[aria-pressed="true"],
+  .vtk-dialog-primary {
+    border-color: #f8fafc;
+    color: #0f172a;
+    background: #f8fafc;
+  }
+
+  .vtk-dialog[data-state="done"] .vtk-dialog-status {
+    color: #34d399;
+  }
+
+  .vtk-dialog[data-state="open"] .vtk-dialog-status,
+  .vtk-dialog[data-state="failed"] .vtk-dialog-status,
+  .vtk-dialog-invalid {
+    color: #fca5a5;
+  }
+}
+
+@keyframes vtk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @keyframes vtk-toast-in {
   from {
     opacity: 0;
@@ -288,6 +609,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .vtk-toast {
+    animation: none;
+  }
+
+  .vtk-dialog[data-state="running"] .vtk-dialog-status::before {
     animation: none;
   }
 

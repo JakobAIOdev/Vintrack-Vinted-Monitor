@@ -30,6 +30,7 @@ test("inline settings default on and normalize keywords", () => {
     seen: true,
     itemPanel: true,
     toasts: true,
+    relist: true,
     mutedKeywords: [],
     highlightKeywords: [],
   });
@@ -47,6 +48,7 @@ test("inline settings default on and normalize keywords", () => {
       seen: true,
       itemPanel: true,
       toasts: false,
+      relist: true,
       mutedKeywords: ["replica", "fake"],
       highlightKeywords: ["vintage", "12"],
     },
@@ -525,6 +527,7 @@ const cleanIndex = {
       currencyCode: null,
     },
   ],
+  relist: null,
 };
 
 test("the background shares one sanitized index per minute and survives failures", async () => {
@@ -565,6 +568,19 @@ test("the background shares one sanitized index per minute and survives failures
   assert.equal(rejected.ok, false);
   assert.equal(rejected.index, undefined);
   assert.equal(h.storage.vintrackInlineIndex.index, null);
+});
+
+test("only a Vinted tab may start, list or discard a relist", async () => {
+  const h = background({ respond: () => ({ body: {} }) });
+  for (const type of ["VINTRACK_INLINE_RELIST", "VINTRACK_INLINE_RELIST_JOBS", "VINTRACK_INLINE_RELIST_DISCARD"]) {
+    for (const url of ["https://example.com/", "https://evilvinted.de/member/42", appOrigin, "chrome-extension://synthetic/popup.html"]) {
+      assert.deepEqual(await h.send(type, { url, tab: { id: 2, url } }), {
+        ok: false,
+        error: "Unauthorized extension sender",
+      });
+    }
+  }
+  assert.equal(h.requests.length, 0);
 });
 
 test("inline snapshots are only served to the extension and Vinted tabs", async () => {
@@ -644,4 +660,81 @@ test("clearing extension state removes inline history, settings and snapshots", 
   });
   assert.equal(result.ok, true);
   assert.deepEqual(h.storage, {});
+});
+
+test("relist buttons only match the linked account's own pages", () => {
+  assert.equal(inline.sameVintedSite("www.vinted.de", "vinted.de"), true);
+  assert.equal(inline.sameVintedSite("WWW.VINTED.DE", "www.vinted.de"), true);
+  assert.equal(inline.sameVintedSite("www.vinted.at", "www.vinted.de"), false);
+  assert.equal(inline.sameVintedSite("", ""), false);
+
+  assert.equal(inline.wardrobeMemberId("/member/42"), "42");
+  assert.equal(inline.wardrobeMemberId("/member/42-jane"), "42");
+  assert.equal(inline.wardrobeMemberId("/member/42/"), "42");
+  for (const path of ["/member/signup/select_type", "/members/42", "/member/042", "/items/42", ""]) {
+    assert.equal(inline.wardrobeMemberId(path), "", path);
+  }
+
+  // The seller as Vinted embeds it: escaped inside a script, or plain JSON.
+  assert.equal(inline.mentionsSeller('x\\"seller_id\\":\\"42\\",', "42"), true);
+  assert.equal(inline.mentionsSeller('{"seller_id":"42"}', "42"), true);
+  assert.equal(inline.mentionsSeller('{"seller_id": 42}', "42"), true);
+  assert.equal(inline.mentionsSeller('{"seller_id":"421"}', "42"), false);
+  assert.equal(inline.mentionsSeller('{"user_id":"42"}', "42"), false);
+  assert.equal(inline.mentionsSeller('{"seller_id":"42"}', ".*"), false);
+  assert.equal(inline.mentionsSeller(null, "42"), false);
+});
+
+test("relist dialog helpers read the card label and the new price", () => {
+  assert.equal(
+    inline.listingTitle("Carhartt Jacke, schwarz, Marke: Carhartt, Zustand: Gut, 15,00 €"),
+    "Carhartt Jacke, schwarz",
+  );
+  assert.equal(inline.listingTitle("Plain title"), "Plain title");
+
+  assert.equal(inline.parseRelistPrice("12,5"), "12.50");
+  assert.equal(inline.parseRelistPrice(" 12.50 "), "12.50");
+  assert.equal(inline.parseRelistPrice("7"), "7.00");
+  for (const input of ["", "0", "0.00", "-1", "1.999", "1e3", "12,5 €", "1234567"]) {
+    assert.equal(inline.parseRelistPrice(input), null, input);
+  }
+
+  assert.deepEqual(plain(inline.relistPriceOptions(2000)), [
+    { label: "Same", minor: 2000 },
+    { label: "−5 %", minor: 1900 },
+    { label: "−10 %", minor: 1800 },
+    { label: "−15 %", minor: 1700 },
+    { label: "−20 %", minor: 1600 },
+  ]);
+  // A reduced price never reaches zero.
+  assert.equal(inline.relistPriceOptions(1).at(-1).minor, 1);
+});
+
+test("relist outcomes tell a finished relist from one that stopped", () => {
+  assert.deepEqual(
+    plain(inline.relistOutcome({ ok: true, job: { id: 7, stage: "completed", newItemId: 9002 } })),
+    { kind: "done", newItemId: "9002", text: "Relisted. The new listing is live on Vinted." },
+  );
+  const live = inline.relistOutcome({
+    ok: true,
+    job: { id: 7, stage: "snapshotted", errorCode: "challenge" },
+  });
+  assert.equal(live.kind, "open");
+  assert.equal(live.deleted, false);
+  assert.equal(live.jobId, 7);
+  assert.match(live.text, /^Nothing was deleted\. Vinted asked for a security check/);
+  const deleted = inline.relistOutcome({
+    ok: true,
+    job: { id: 8, stage: "deleted", errorCode: "uncertain" },
+  });
+  assert.equal(deleted.deleted, true);
+  assert.match(deleted.text, /^The listing was deleted but not uploaded again yet\./);
+
+  assert.equal(
+    inline.relistOutcome({ ok: false, error: "Reconnect this browser from Vintrack Account." }).text,
+    "Reconnect this browser from Vintrack Account.",
+  );
+  // No answer at all, e.g. after the extension was reloaded.
+  assert.equal(inline.relistOutcome(null).kind, "failed");
+  assert.equal(inline.relistOutcome({ ok: true }).kind, "failed");
 });

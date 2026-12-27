@@ -144,3 +144,47 @@ test("inline index serializes Price Watch prices without losing precision", () =
         },
     ]);
 });
+
+test("inline index names the relist account only while it is linked", () => {
+    const build = (
+        relistAccount?: {
+            vinted_user_id: bigint;
+            domain: string;
+            status: string;
+        } | null,
+    ) =>
+        buildExtensionInlineIndex({
+            now,
+            monitors: [],
+            finds: [],
+            watches: [],
+            relistAccount,
+        }).relist;
+
+    assert.deepEqual(
+        build({
+            vinted_user_id: BigInt(42),
+            domain: "www.vinted.de",
+            status: "active",
+        }),
+        { accountId: "42", domain: "www.vinted.de" },
+    );
+    assert.equal(build(), null);
+    assert.equal(build(null), null);
+    assert.equal(
+        build({
+            vinted_user_id: BigInt(42),
+            domain: "www.vinted.de",
+            status: "invalid",
+        }),
+        null,
+    );
+    assert.equal(
+        build({
+            vinted_user_id: BigInt(0),
+            domain: "www.vinted.de",
+            status: "active",
+        }),
+        null,
+    );
+});

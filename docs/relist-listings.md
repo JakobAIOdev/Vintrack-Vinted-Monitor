@@ -30,6 +30,27 @@ Vinted tab delete the listing and upload it again. Keep Vintrack open until the
 relist finishes. The original is always deleted
 before the new upload, so your account never holds the same listing twice.
 
+## Relist directly on Vinted
+
+With extension 0.4.7 or later you can also start a relist on Vinted itself. The
+extension adds a **Relist** button to every listing in your own wardrobe and a
+**Relist with Vintrack** button to the page of each of your own listings. The
+buttons only appear on the Vinted site of the linked account, and only while
+**Relist Listings** is enabled for you.
+
+1. Open your wardrobe or one of your listings on Vinted.
+2. Choose **Relist**, optionally change the price, and choose **Delete and
+   relist**. Nothing is sent before you confirm.
+3. Keep the tab open until the dialog reports the result. The delete and the
+   upload run in that tab.
+
+The same limits apply as in Vintrack. If a relist stops, the dialog offers
+**Retry**, and your wardrobe shows it under **Unfinished relists** the next time
+you open it. It also stays listed under **Unfinished relists** in Vintrack.
+
+To hide the buttons, turn off **Relist button** in the extension's **On Vinted**
+tab.
+
 ## What you lose
 
 The new listing starts with no likes, views or chats. Likes, views and chats of

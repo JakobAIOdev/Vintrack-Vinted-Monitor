@@ -10,7 +10,7 @@ import { getBannedSellerIds, visibleSellerWhere } from "@/lib/seller-bans";
 
 export async function getExtensionInlineIndex(
     userId: string,
-    access: { finds: boolean; watches: boolean },
+    access: { finds: boolean; watches: boolean; relist: boolean },
 ) {
     const now = new Date();
     const [monitors, bannedSellerIds] = access.finds
@@ -23,7 +23,7 @@ export async function getExtensionInlineIndex(
           ])
         : [[], []];
 
-    const [finds, watches] = await Promise.all([
+    const [finds, watches, relistAccount] = await Promise.all([
         monitors.length > 0
             ? db.items.findMany({
                   where: {
@@ -72,9 +72,16 @@ export async function getExtensionInlineIndex(
                   },
               })
             : [],
+        access.relist
+            ? db.vinted_sessions.findUnique({
+                  where: { userId },
+                  select: { vinted_user_id: true, domain: true, status: true },
+              })
+            : null,
     ]);
 
     return buildExtensionInlineIndex({
+        relistAccount,
         monitors,
         finds,
         watches: watches.map((watch) => ({

@@ -36,8 +36,13 @@ export type InlineIndexWatchRow = {
 /** `[itemId, monitorId, foundAtEpochSeconds]`, newest first. */
 export type InlineIndexFind = [string, number, number];
 
+/** The linked Vinted account whose listings may be relisted. */
+export type InlineIndexRelist = { accountId: string; domain: string };
+
 export type ExtensionInlineIndex = {
     generatedAt: string;
+    /** Set only while Relist Listings is available and an account is linked. */
+    relist: InlineIndexRelist | null;
     monitors: InlineIndexMonitorRow[];
     finds: InlineIndexFind[];
     watches: Array<{
@@ -58,6 +63,11 @@ export function buildExtensionInlineIndex(input: {
     monitors: InlineIndexMonitorRow[];
     finds: InlineIndexFindRow[];
     watches: InlineIndexWatchRow[];
+    relistAccount?: {
+        vinted_user_id: bigint;
+        domain: string;
+        status: string;
+    } | null;
     now?: Date;
 }): ExtensionInlineIndex {
     const monitorNames = new Map(
@@ -89,6 +99,16 @@ export function buildExtensionInlineIndex(input: {
 
     return {
         generatedAt: (input.now ?? new Date()).toISOString(),
+        relist:
+            input.relistAccount &&
+            input.relistAccount.status === "active" &&
+            input.relistAccount.vinted_user_id > BigInt(0) &&
+            input.relistAccount.domain
+                ? {
+                      accountId: input.relistAccount.vinted_user_id.toString(),
+                      domain: input.relistAccount.domain,
+                  }
+                : null,
         monitors: input.monitors
             .filter((monitor) => usedMonitors.has(monitor.id))
             .map((monitor) => ({ id: monitor.id, name: monitor.name })),

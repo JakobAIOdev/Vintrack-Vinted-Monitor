@@ -47,8 +47,8 @@ Vinted pages, then use **Sync linked account now** under **Connection actions**.
 
 ## Inside Vinted
 
-With **Show actions inside Vinted** on, the extension adds read-only context to
-the Vinted pages you browse:
+With **Show actions inside Vinted** on, the extension adds context to the Vinted
+pages you browse:
 
 - **Vintrack badges** mark listings in any Vinted grid that one of your
   monitors found in the last seven days or that have a Price Watch, including
@@ -66,6 +66,12 @@ the Vinted pages you browse:
 These features send no requests to Vinted and never act on your account.
 Monitor badges and toasts follow the Live Feed feature policy, Price Watch
 badges the Price Watch policy.
+
+- **Relist button** adds **Relist** to the listings in your own wardrobe and to
+  the pages of your own listings, when an administrator enabled Relist Listings.
+  This is the only inline feature that acts on your account: after you confirm
+  the dialog, the tab deletes the listing on Vinted and uploads it again. See
+  [Relist Listings](../../docs/relist-listings.md).
 
 ## Optional checkout
 

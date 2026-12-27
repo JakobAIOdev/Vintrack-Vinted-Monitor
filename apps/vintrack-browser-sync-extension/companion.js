@@ -128,6 +128,11 @@
       "Live find toasts",
       "Show new monitor finds while you browse Vinted.",
     ],
+    [
+      "relist",
+      "Relist button",
+      "Add a Relist button to your own listings. Nothing is deleted before you confirm.",
+    ],
   ];
 
   function parseInlineKeywords(raw) {
