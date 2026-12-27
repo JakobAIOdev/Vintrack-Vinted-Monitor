@@ -30,6 +30,28 @@ export type ChangelogRelease = {
 // going wrong, never internal refactors, CI or infrastructure work.
 export const CHANGELOG: readonly ChangelogRelease[] = [
     {
+        id: "2.15.0",
+        versions: "v2.15.0",
+        date: "2026-12-27",
+        title: "Relist right on Vinted",
+        items: [
+            {
+                kind: "new",
+                title: "A Relist button on your own listings",
+                description:
+                    "The browser extension adds a Relist button to your wardrobe and to the pages of your own listings on Vinted. Confirm, lower the price if you like, and the tab deletes the listing and uploads it again. If a relist stops halfway, you can retry it right there. Needs browser extension 0.4.7.",
+                feature: "relist_listings",
+                link: { href: "/account", label: "Update the extension" },
+            },
+            {
+                kind: "fixed",
+                title: "Extension popup opens at full size again",
+                description:
+                    "In some browsers the extension's toolbar popup shrank to a tiny dot. It opens at its normal size again with extension 0.4.7.",
+            },
+        ],
+    },
+    {
         id: "2.14.2",
         versions: "v2.14.2",
         date: "2026-12-23",
