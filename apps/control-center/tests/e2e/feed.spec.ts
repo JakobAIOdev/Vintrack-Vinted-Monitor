@@ -147,7 +147,7 @@ test.describe("dashboard feed", () => {
         await marketBadge.click();
         const evidence = page.getByTestId("market-evidence");
         await expect(evidence).toContainText(
-            /same product mostly asks .*38.*52.*median .*45.*18 listings.*not sold prices/,
+            /Comparable listings mostly ask .*38.*52.*median .*45.*18 listings.*not sold prices/,
         );
         await expect(evidence).toContainText(
             /Price far below comparable listings.*not a verdict on authenticity/,

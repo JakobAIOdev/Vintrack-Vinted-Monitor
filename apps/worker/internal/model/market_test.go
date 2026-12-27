@@ -13,7 +13,7 @@ func TestMarketSummaryAndDelta(t *testing.T) {
 	if delta, ok := MarketDeltaPercent(item); !ok || delta != -32 {
 		t.Fatalf("delta = %d, %v", delta, ok)
 	}
-	want := "32% below market · same product usually asks 42 EUR–60 EUR, median 50 EUR (24 compared)"
+	want := "32% below market · comparable listings usually ask 42 EUR–60 EUR, median 50 EUR (24 compared)"
 	if got := MarketSummary(item); got != want {
 		t.Fatalf("summary = %q, want %q", got, want)
 	}

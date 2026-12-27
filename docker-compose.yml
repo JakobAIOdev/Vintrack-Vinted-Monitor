@@ -224,7 +224,7 @@ services:
       # A soft memory limit lets Go collect earlier instead of being OOM killed.
       # A kill here discards every in-flight alert that has not reached the
       # outbox yet, so staying alive matters more than peak throughput.
-      - GOMEMLIMIT=${WORKER_GOMEMLIMIT:-340MiB}
+      - GOMEMLIMIT=${WORKER_GOMEMLIMIT:-680MiB}
       - GOGC=${WORKER_GOGC:-80}
       - DB_MAX_OPEN_CONNS=${WORKER_DB_MAX_OPEN_CONNS:-20}
       - ALERT_DB_POOL_SIZE=${ALERT_DB_POOL_SIZE:-6}
@@ -284,7 +284,7 @@ services:
         condition: service_healthy
       control-center-migrate:
         condition: service_completed_successfully
-    mem_limit: ${WORKER_MEM_LIMIT:-384m}
+    mem_limit: ${WORKER_MEM_LIMIT:-768m}
     logging: *default-logging
     restart: unless-stopped
 

@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -14,6 +15,9 @@ const (
 	// one estimate. A busy region fills half of it in a day and a half, and
 	// rare products need offers from more than one day.
 	MaxListingsPerRegion = 40000
+	// MaxListings bounds all regions together. They share it equally, so
+	// turning the feature on everywhere cannot exhaust the worker's memory.
+	MaxListings = 160000
 	// ListingMaxAge is how long an asking price counts as current.
 	ListingMaxAge = 30 * 24 * time.Hour
 
@@ -109,6 +113,7 @@ type entry struct {
 type Index struct {
 	mu      sync.Mutex
 	regions map[string]*regionIndex
+	limit   atomic.Int64 // listings per region
 }
 
 type regionIndex struct {
@@ -119,10 +124,33 @@ type regionIndex struct {
 	documents map[string]int
 	// wordings finds one title that many accounts offer over and over.
 	wordings map[string]*wordingUse
+	// common holds the words that name no product, see countCommonWords.
+	common    map[string]struct{}
+	uncounted int // listings added since
 }
 
 func NewIndex() *Index {
-	return &Index{regions: make(map[string]*regionIndex)}
+	index := &Index{regions: make(map[string]*regionIndex)}
+	index.limit.Store(MaxListingsPerRegion)
+	return index
+}
+
+// Limit returns how many listings each of so many regions may keep.
+func Limit(regions int) int {
+	return min(MaxListingsPerRegion, MaxListings/max(1, regions))
+}
+
+// Keep drops every region that is not wanted and divides the memory among the
+// others. A region above its new share shrinks with its next page.
+func (x *Index) Keep(wanted map[string]bool) {
+	x.limit.Store(int64(Limit(len(wanted))))
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	for name := range x.regions {
+		if !wanted[name] {
+			delete(x.regions, name)
+		}
+	}
 }
 
 func (x *Index) region(name string, create bool) *regionIndex {
@@ -170,11 +198,15 @@ func (x *Index) Add(regionName string, listings []Listing) []Listing {
 			region.documents[token]++
 		}
 		region.countWording(item, 1)
+		region.uncounted++
 		changed = append(changed, listing)
 	}
 	// Evicting in batches keeps the sort rare.
-	if len(region.entries) > MaxListingsPerRegion+MaxListingsPerRegion/20 {
-		region.evict(MaxListingsPerRegion)
+	if limit := int(x.limit.Load()); len(region.entries) > limit+limit/20 {
+		region.evict(limit)
+	}
+	if region.uncounted >= commonWordRefresh || region.common == nil && region.uncounted >= commonWordFirst {
+		region.countCommonWords()
 	}
 	return changed
 }
@@ -262,8 +294,15 @@ func (x *Index) Estimate(regionName string, item Listing, now time.Time) *Estima
 	if DisguisedBrand(item.Title, item.Brand) || x.MassOffer(regionName, item) {
 		return nil
 	}
-	matches := region.similar(target, now)
-	if target.features.identifiable() {
+	matches, plain := region.similar(target, now)
+	if plain {
+		same := selectMatches(matches, target, true)
+		if len(same) >= manySameProduct {
+			if estimate := summarize(same, highConfidenceRange); estimate != nil && estimate.Confidence == ConfidenceHigh {
+				return estimate
+			}
+		}
+	} else if target.features.identifiable() {
 		same := selectMatches(matches, target, true)
 		// Some colors of a shoe cost more than others. With enough offers a
 		// color has a price of its own, otherwise the shoe has to do.
@@ -274,7 +313,11 @@ func (x *Index) Estimate(regionName string, item Listing, now time.Time) *Estima
 			same = selectMatches(matches, target, true)
 		}
 		if len(same) >= minSameProduct {
-			if estimate := summarize(same, true); estimate != nil {
+			limit := highConfidenceRange
+			if len(same) >= manySameProduct {
+				limit = highConfidenceRangeMany
+			}
+			if estimate := summarize(same, limit); estimate != nil {
 				return estimate
 			}
 		}
@@ -283,14 +326,16 @@ func (x *Index) Estimate(regionName string, item Listing, now time.Time) *Estima
 	if len(similar) < minComparables {
 		return nil
 	}
-	return summarize(similar, false)
+	return summarize(similar, 0)
 }
 
-// similar returns every comparable listing, most similar first.
-func (r *regionIndex) similar(target *entry, now time.Time) []match {
+// similar returns every comparable listing, most similar first, and whether
+// the target is a plain item without a product name.
+func (r *regionIndex) similar(target *entry, now time.Time) ([]match, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
+	target = r.withoutStockNumbers(target)
 	total := float64(len(r.entries))
 	weight := func(token string) float64 {
 		documents := r.documents[token]
@@ -316,6 +361,17 @@ func (r *regionIndex) similar(target *entry, now time.Time) []match {
 		targetWeights[token] = value
 		targetNorm += value
 	}
+	// Common words say nothing about which product a piece of clothing is.
+	identityWeight := weight
+	if target.features.types&everydayTypes != 0 {
+		identityWeight = func(token string) float64 {
+			if has(r.common, token) {
+				return 0
+			}
+			return weight(token)
+		}
+	}
+	plain := target.features.plain(r.common)
 	var matches []match
 	for id, candidate := range r.entries {
 		if id == target.listing.ID || candidate.implausible || now.Sub(candidate.listing.SeenAt) > ListingMaxAge ||
@@ -336,7 +392,10 @@ func (r *regionIndex) similar(target *entry, now time.Time) []match {
 			continue
 		}
 		similarity := shared / math.Sqrt(targetNorm*candidateNorm)
-		same, model := target.features.sameProduct(&candidate.features, weight), target.features.sameShoe(&candidate.features)
+		same, model := target.features.sameProduct(&candidate.features, identityWeight), target.features.sameShoe(&candidate.features)
+		if plain {
+			same = target.features.types == candidate.features.types && candidate.features.plain(r.common)
+		}
 		if similarity < threshold {
 			// A long title shares few of its words with a short one, even
 			// when both name the same shoe.
@@ -358,7 +417,7 @@ func (r *regionIndex) similar(target *entry, now time.Time) []match {
 		}
 		return matches[i].entry.listing.ID > matches[j].entry.listing.ID
 	})
-	return matches
+	return matches, plain
 }
 
 // selectMatches picks the comparables that count. One seller listing the same
@@ -388,32 +447,59 @@ func selectMatches(matches []match, target *entry, sameOnly bool) []match {
 	return kept
 }
 
-func summarize(matches []match, sameProduct bool) *Estimate {
-	examples := examplesFrom(matches)
+// summarize turns comparables into an estimate. It is of high confidence when
+// their spread stays within reliable, and never when that is zero.
+func summarize(matches []match, reliable float64) *Estimate {
 	byPrice := slices.Clone(matches)
 	sort.Slice(byPrice, func(i, j int) bool { return byPrice[i].logPrice < byPrice[j].logPrice })
-	p25 := weightedQuantile(byPrice, 0.25)
-	median := weightedQuantile(byPrice, 0.50)
-	p75 := weightedQuantile(byPrice, 0.75)
+	p25, median, p75 := quartiles(byPrice)
+	if reliable > 0 && len(matches) >= manySameProduct && p75-p25 > reliable {
+		// What is left always agrees better, so it has to agree well.
+		if kept := withoutImplausible(byPrice); len(kept) < len(byPrice) {
+			if low, middle, high := quartiles(kept); high-low <= highConfidenceRange {
+				byPrice, p25, median, p75 = kept, low, middle, high
+			}
+		}
+	}
 	spread := p75 - p25
 	if spread > maxLogSpread {
 		return nil
 	}
-	confidence, limit := ConfidenceMedium, highConfidenceRange
-	if len(matches) >= manySameProduct {
-		limit = highConfidenceRangeMany
-	}
-	if sameProduct && spread <= limit {
+	confidence := ConfidenceMedium
+	if spread <= reliable {
 		confidence = ConfidenceHigh
 	}
 	return &Estimate{
 		MedianMinor: roundPrice(math.Exp(median)),
 		P25Minor:    roundPrice(math.Exp(p25)),
 		P75Minor:    roundPrice(math.Exp(p75)),
-		SampleSize:  len(matches),
+		SampleSize:  len(byPrice),
 		Confidence:  confidence,
-		Examples:    examples,
+		Examples:    examplesFrom(matches),
 	}
+}
+
+func quartiles(byPrice []match) (p25, median, p75 float64) {
+	return weightedQuantile(byPrice, 0.25), weightedQuantile(byPrice, 0.50), weightedQuantile(byPrice, 0.75)
+}
+
+// withoutImplausible drops the prices of one product that would be called
+// suspicious themselves, and those as far above the usual price. A few bait
+// offers must not hide what everybody else asks. When they are not few, the
+// offers disagree and all of them stay.
+func withoutImplausible(byPrice []match) []match {
+	limit := math.Log(100.0 / suspiciousPercent)
+	median := weightedQuantile(byPrice, 0.5)
+	kept := make([]match, 0, len(byPrice))
+	for _, item := range byPrice {
+		if math.Abs(item.logPrice-median) < limit {
+			kept = append(kept, item)
+		}
+	}
+	if len(kept) < minSameProduct || len(kept)*4 < len(byPrice)*3 {
+		return byPrice
+	}
+	return kept
 }
 
 func examplesFrom(matches []match) []Example {
