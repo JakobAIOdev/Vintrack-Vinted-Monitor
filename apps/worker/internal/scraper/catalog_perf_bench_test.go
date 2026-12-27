@@ -618,7 +618,7 @@ func BenchmarkDiscoveryMatchSingle(b *testing.B) {
 // fetchCatalogAttempt uses against buffering the bounded body and calling
 // json.Unmarshal. It exists so the decision to keep the streaming decoder is
 // backed by numbers: the streaming form never materialises the whole body, and
-// the worker runs under GOMEMLIMIT=340MiB with one goroutine per monitor.
+// the worker runs under GOMEMLIMIT=680MiB with one goroutine per monitor.
 func BenchmarkCatalogDecodeStrategy(b *testing.B) {
 	for _, size := range []int{catalogBenchCanonicalPageSize, catalogBenchDiscoveryPageSize} {
 		payload := catalogBenchPayload(b, size)

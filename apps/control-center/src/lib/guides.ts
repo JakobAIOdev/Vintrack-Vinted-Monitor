@@ -280,7 +280,7 @@ export const GUIDE_TOPICS: readonly GuideTopic[] = [
                     },
                     {
                         title: "Compare the price with the market",
-                        detail: "A badge such as 32% below market compares the listing with the median asking price of the same product, adjusted for condition. A green badge marks a deal: at least 20% below the median, cheaper than most of those listings, and without a risk hint. When there are too few listings of exactly this product, a grey badge such as Similar: €20–€40 shows what similar items ask, without a verdict. An amber badge that says check first has a risk hint. Select a badge to see the listings behind it.",
+                        detail: "A badge such as 32% below market compares the listing with the median asking price of the same product, adjusted for condition. For plain clothing without a model name it uses many items of the same brand and kind. A green badge marks a deal: at least 20% below the median, cheaper than most of those listings, and without a risk hint. When there are too few close matches, a grey badge such as Similar: €20–€40 shows what similar items ask, without a verdict. An amber badge that says check first has a risk hint. Select a badge to see the listings behind it.",
                     },
                     {
                         title: "Know what the estimate is based on",

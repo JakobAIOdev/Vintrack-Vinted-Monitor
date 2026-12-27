@@ -572,7 +572,7 @@ func TestItemTextsShowMarketPriceAndRiskHints(t *testing.T) {
 		t.Fatalf("compact text = %q", compact)
 	}
 	caption := itemCaption(item, "monitor", "server")
-	if !strings.Contains(caption, "📊 Check first: 32% below market · same product usually asks 42 EUR–60 EUR, median 50 EUR") || !strings.Contains(caption, "not a verdict") {
+	if !strings.Contains(caption, "📊 Check first: 32% below market · comparable listings usually ask 42 EUR–60 EUR, median 50 EUR") || !strings.Contains(caption, "not a verdict") {
 		t.Fatalf("caption = %q", caption)
 	}
 	if text := compactItemText(model.Item{Title: "Plain"}, ""); strings.Contains(text, "📊") || strings.Contains(text, "⚠️") {

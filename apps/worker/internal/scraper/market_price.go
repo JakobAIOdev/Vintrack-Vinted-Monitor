@@ -60,12 +60,14 @@ func (e *Engine) syncMarketRegions(ctx context.Context, monitors []model.Monitor
 			wanted[strings.ToLower(monitor.Region)] = true
 		}
 	}
+	// Make room before loading a region, not after.
+	e.market.index.Keep(wanted)
 	for region := range wanted {
 		if e.market.enabled(region) {
 			continue
 		}
 		loadCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		stored, err := e.db.LoadMarketListings(loadCtx, region, time.Now().Add(-market.ListingMaxAge), market.MaxListingsPerRegion)
+		stored, err := e.db.LoadMarketListings(loadCtx, region, time.Now().Add(-market.ListingMaxAge), market.Limit(len(wanted)))
 		cancel()
 		if err != nil {
 			log.Printf("[market:%s] load comparable listings: %v", region, err)

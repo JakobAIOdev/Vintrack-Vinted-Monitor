@@ -58,7 +58,8 @@ func FormatMinor(value int64, currency string) string {
 	return fmt.Sprintf("%d.%02d %s", value/100, value%100, strings.ToUpper(strings.TrimSpace(currency)))
 }
 
-// MarketReliable reports whether the estimate compares the same product. Only
+// MarketReliable reports whether the estimate compares the same product, or
+// many plain items of one brand and kind. Only
 // then does a percentage mean anything.
 func MarketReliable(item Item) bool {
 	return item.MarketEstimate != nil && item.MarketEstimate.Confidence == market.ConfidenceHigh
@@ -100,7 +101,7 @@ func MarketSummary(item Item) string {
 		return fmt.Sprintf("%s (%d compared, not the exact product)", headline, item.SampleSize)
 	}
 	return fmt.Sprintf(
-		"%s · same product usually asks %s–%s, median %s (%d compared)",
+		"%s · comparable listings usually ask %s–%s, median %s (%d compared)",
 		headline,
 		FormatMinor(item.P25Minor, item.Currency),
 		FormatMinor(item.P75Minor, item.Currency),
