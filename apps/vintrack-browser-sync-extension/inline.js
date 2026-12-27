@@ -4,7 +4,8 @@
 //
 // Nothing here sends a request to Vinted. Listings are matched in the page
 // against a snapshot of the member's own Vintrack data, and the seen history
-// never leaves the browser.
+// never leaves the browser. The Relist button on the member's own listings
+// only asks the background script to run a relist after it was confirmed.
 (function () {
   const extensionApi = globalThis.browser || globalThis.chrome;
   const companion = globalThis.VintrackCompanion;
@@ -422,7 +423,126 @@
     return { cursor: newest || nowMs, toasts: fresh.slice(-TOAST_LIMIT) };
   }
 
+  // ---- Relist helpers -----------------------------------------------------
+
+  const RELIST_PRICE_STEPS = [5, 10, 15, 20];
+
+  function sameVintedSite(left, right) {
+    const site = (host) =>
+      String(host || "")
+        .toLowerCase()
+        .replace(/^www\./, "");
+    return Boolean(site(left)) && site(left) === site(right);
+  }
+
+  // "/member/123" and "/member/123-name" are the wardrobe of member 123.
+  function wardrobeMemberId(pathname) {
+    const match = /^\/member\/([1-9]\d*)(?:[-/]|$)/.exec(
+      String(pathname ?? ""),
+    );
+    return match ? match[1] : "";
+  }
+
+  // The title part of Vinted's card label (see listingText).
+  function listingTitle(cardLabel) {
+    const full = String(cardLabel ?? "").trim();
+    const cut = full.search(/, [^,:]{1,40}: /);
+    return cut > 0 ? full.slice(0, cut) : full;
+  }
+
+  // An item page carries its seller in the data Vinted renders it from.
+  function mentionsSeller(text, accountId) {
+    if (!/^[1-9]\d{0,19}$/.test(String(accountId ?? ""))) return false;
+    return new RegExp(
+      `seller_id\\\\?"\\s*:\\s*\\\\?"?${accountId}(?!\\d)`,
+    ).test(String(text ?? ""));
+  }
+
+  // Accepts "12,5" as well as "12.50"; returns the amount sent to Vintrack,
+  // or null if it is not a positive price with at most two decimals.
+  function parseRelistPrice(input) {
+    const value = String(input ?? "")
+      .trim()
+      .replace(",", ".");
+    if (!/^[0-9]{1,6}(\.[0-9]{1,2})?$/.test(value)) return null;
+    const minor = Math.round(Number(value) * 100);
+    return minor > 0 ? (minor / 100).toFixed(2) : null;
+  }
+
+  function relistPriceOptions(minor) {
+    return [
+      { label: "Same", minor },
+      ...RELIST_PRICE_STEPS.map((step) => ({
+        label: `−${step} %`,
+        minor: Math.max(1, Math.round((minor * (100 - step)) / 100)),
+      })),
+    ];
+  }
+
+  function relistProblem(code) {
+    switch (code) {
+      case "challenge":
+        return "Vinted asked for a security check. Complete it in this tab, then retry.";
+      case "session":
+        return "Sign in to Vinted in this browser with the linked account, then retry.";
+      case "rate_limited":
+        return "Vinted is rate limiting this account. Retry later.";
+      case "denied":
+        return "Vinted declined the request. Retry later.";
+      case "rejected":
+        return "Vinted rejected the listing data.";
+      case "not_relistable":
+        return "The listing can no longer be relisted. It may have sold, been reserved or changed.";
+      case "network":
+        return "Vinted did not answer. Keep this tab open, then retry.";
+      case "uncertain":
+        return "Vinted may already have created the listing. Retry checks your listings before uploading again.";
+      case "account_changed":
+        return "This relist belongs to a different linked Vinted account.";
+      default:
+        return "The relist did not finish. Retry.";
+    }
+  }
+
+  // What the dialog shows once the background script answered.
+  function relistOutcome(response) {
+    const job = response?.ok ? response.job : null;
+    if (job?.stage === "completed") {
+      return {
+        kind: "done",
+        newItemId: job.newItemId ? String(job.newItemId) : "",
+        text: "Relisted. The new listing is live on Vinted.",
+      };
+    }
+    if (job?.stage === "snapshotted" || job?.stage === "deleted") {
+      const deleted = job.stage === "deleted";
+      return {
+        kind: "open",
+        jobId: job.id,
+        deleted,
+        text: `${
+          deleted
+            ? "The listing was deleted but not uploaded again yet. It stays saved in Vintrack."
+            : "Nothing was deleted."
+        } ${relistProblem(job.errorCode)}`,
+      };
+    }
+    return {
+      kind: "failed",
+      text:
+        (response && !response.ok && response.error) ||
+        "The relist did not answer. Open Your Listings in Vintrack to see its state.",
+    };
+  }
+
   globalThis.VintrackInline = {
+    sameVintedSite,
+    wardrobeMemberId,
+    listingTitle,
+    mentionsSeller,
+    parseRelistPrice,
+    relistPriceOptions,
+    relistOutcome,
     parsePriceMinor,
     formatMinor,
     listingText,
@@ -453,6 +573,7 @@
     settings: shared.normalizeSettings(null),
     seen: {},
     maps: null,
+    relist: null,
     visit: null,
   };
   let renderTimer = null;
@@ -522,9 +643,12 @@
         }
         const price = Math.round(Number(entry.offers.price) * 100);
         const currency = String(entry.offers.priceCurrency || "");
+        const image = Array.isArray(entry.image) ? entry.image[0] : entry.image;
         return {
           priceMinor: Number.isSafeInteger(price) && price > 0 ? price : null,
           currency: /^[A-Z]{3}$/.test(currency) ? currency : "",
+          name: typeof entry.name === "string" ? entry.name : "",
+          image: typeof image === "string" ? image : "",
         };
       }
     }
@@ -705,10 +829,12 @@
       if (panel) panel.replaceWith(next);
       panel = next;
     }
-    // Sit right below the existing "Track price" button when it is present.
-    const button = target.querySelector(
-      `:scope > [data-vintrack-companion-button="${slot}"]`,
-    );
+    // Sit right below the Relist or "Track price" button when one is present.
+    const button =
+      target.querySelector(':scope > [data-vintrack-inline="relist-item"]') ||
+      target.querySelector(
+        `:scope > [data-vintrack-companion-button="${slot}"]`,
+      );
     if (button) {
       if (button.nextElementSibling !== panel) button.after(panel);
     } else if (target.firstElementChild !== panel) {
@@ -716,9 +842,8 @@
     }
   }
 
-  function renderItemPage(pageContext) {
-    const id = currentItemId();
-    const targets = [
+  function itemTargets() {
+    return [
       [
         document.querySelector(
           '[data-testid="item-desktops-only-container"] #sidebar',
@@ -730,6 +855,11 @@
         "item-mobile",
       ],
     ];
+  }
+
+  function renderItemPage(pageContext) {
+    const id = currentItemId();
+    const targets = itemTargets();
     if (!id || !pageContext.settings) {
       if (!id) state.visit = null;
       for (const stray of document.querySelectorAll(
@@ -757,6 +887,584 @@
     }
   }
 
+  // ---- Relist -------------------------------------------------------------
+
+  const RELIST_JOBS_REFRESH_MS = 60 * 1000;
+  const RELIST_PHASES = {
+    saving: "Saving the listing and its photos in Vintrack…",
+    deleting: "Deleting the listing on Vinted…",
+    uploading: "Uploading the listing again…",
+  };
+  const RELIST_NOTES = [
+    "Likes, views and chats do not carry over.",
+    "Keep this tab open until the relist finishes.",
+    "If the upload stops, the listing stays saved in Vintrack to retry.",
+    "Up to 20 relists a day. Relisting often can get an account restricted.",
+  ];
+  const relistUi = {
+    dialog: null,
+    progress: null,
+    // Listings relisted from this page: old listing id -> new listing id.
+    relisted: new Map(),
+    jobs: [],
+    jobsAt: 0,
+    jobsRequest: null,
+  };
+  // Listings seen in the member's own wardrobe on this page.
+  const ownIds = new Set();
+  // Vinted's page data describes the listing the document was loaded for.
+  const loadedItemId = currentItemId();
+  let sellerScan = { id: "", scripts: 0, own: false };
+
+  // The linked account, while its listings on this site may get a button.
+  function relistAccount() {
+    if (
+      state.mode !== "inline" ||
+      !state.settings.relist ||
+      !state.relist ||
+      !sameVintedSite(window.location.hostname, state.relist.domain)
+    ) {
+      return null;
+    }
+    return state.relist;
+  }
+
+  function httpsUrl(raw) {
+    try {
+      const parsed = new URL(String(raw || ""), window.location.href);
+      return parsed.protocol === "https:" ? parsed.href : "";
+    } catch {
+      return "";
+    }
+  }
+
+  function relistMoney(minor, target) {
+    if (target.currency) return formatMinor(minor, target.currency, pageLocale());
+    // A card only shows the price as text; reuse its currency sign.
+    const sign = String(target.priceText || "")
+      .replace(/[\d.,'\s]/g, "")
+      .slice(0, 4);
+    return `${formatMinor(minor, "", pageLocale())}${sign ? ` ${sign}` : ""}`;
+  }
+
+  function warnBeforeLeaving(event) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+
+  function closeRelistDialog() {
+    const dialog = relistUi.dialog;
+    if (!dialog) return;
+    relistUi.dialog = null;
+    relistUi.progress = null;
+    window.removeEventListener("beforeunload", warnBeforeLeaving);
+    dialog.close?.();
+    dialog.remove();
+    scheduleRender(0);
+  }
+
+  // target: { id, title, meta, image, priceMinor, currency, priceText }.
+  // With `job` the dialog continues that unfinished relist right away.
+  function openRelistDialog(target, job) {
+    if (relistUi.dialog) return;
+    const dialog = node("dialog", "vtk-dialog");
+    dialog.dataset.vintrackInline = "relist-dialog";
+    dialog.setAttribute("aria-label", "Relist listing");
+    relistUi.dialog = dialog;
+    let running = false;
+    let outcome = null;
+
+    const header = node("header", "vtk-dialog-header");
+    header.append(
+      node("span", "vtk-mark", "V"),
+      node("strong", "", "Relist listing"),
+    );
+    const intro = node(
+      "p",
+      "vtk-dialog-intro",
+      "This tab deletes the listing and uploads it again, so it shows up among the newest listings.",
+    );
+
+    const summary = node("div", "vtk-dialog-listing");
+    const image = httpsUrl(target.image);
+    if (image) {
+      const thumb = node("img", "vtk-dialog-thumb");
+      thumb.alt = "";
+      thumb.src = image;
+      thumb.addEventListener("error", () => thumb.remove(), { once: true });
+      summary.appendChild(thumb);
+    }
+    const summaryCopy = node("div", "vtk-dialog-listing-copy");
+    summaryCopy.appendChild(
+      node("strong", "", target.title || `Listing ${target.id}`),
+    );
+    if (target.meta) summaryCopy.appendChild(node("span", "", target.meta));
+    const priceLine = node("span", "vtk-dialog-price");
+    summaryCopy.appendChild(priceLine);
+    summary.appendChild(summaryCopy);
+
+    const hasPrice =
+      !job && Number.isSafeInteger(target.priceMinor) && target.priceMinor > 0;
+    const form = node("div", "vtk-dialog-form");
+    const input = node("input", "vtk-dialog-input");
+    const steps = node("div", "vtk-dialog-steps");
+    const invalid = node(
+      "p",
+      "vtk-dialog-invalid",
+      "Enter a price above zero with at most two decimals",
+    );
+    invalid.hidden = true;
+    if (hasPrice) {
+      const label = node("label", "vtk-dialog-label", "New price");
+      input.type = "text";
+      input.inputMode = "decimal";
+      input.autocomplete = "off";
+      input.value = (target.priceMinor / 100).toFixed(2);
+      input.setAttribute("aria-label", "New price");
+      steps.setAttribute("role", "group");
+      steps.setAttribute("aria-label", "Price change");
+      for (const option of relistPriceOptions(target.priceMinor)) {
+        const step = node("button", "vtk-dialog-step", option.label);
+        step.type = "button";
+        step.dataset.minor = String(option.minor);
+        step.addEventListener("click", () => {
+          input.value = (option.minor / 100).toFixed(2);
+          syncPrice();
+        });
+        steps.appendChild(step);
+      }
+      input.addEventListener("input", () => syncPrice());
+      form.append(label, input, steps, invalid);
+    }
+
+    const notes = node("ul", "vtk-dialog-notes");
+    for (const note of RELIST_NOTES) notes.appendChild(node("li", "", note));
+
+    const status = node("p", "vtk-dialog-status");
+    status.setAttribute("role", "status");
+    status.hidden = true;
+
+    const footer = node("footer", "vtk-dialog-footer");
+    const cancel = node("button", "vtk-dialog-button", "Cancel");
+    cancel.type = "button";
+    const discard = node("button", "vtk-dialog-button", "Discard");
+    discard.type = "button";
+    discard.hidden = true;
+    const confirm = node(
+      "button",
+      "vtk-dialog-button vtk-dialog-primary",
+      "Delete and relist",
+    );
+    confirm.type = "button";
+    footer.append(cancel, discard, confirm);
+
+    // The price sent to Vintrack; undefined keeps the current one.
+    function chosenPrice() {
+      if (!hasPrice) return { valid: true, price: undefined, minor: 0 };
+      const parsed = parseRelistPrice(input.value);
+      if (parsed === null) return { valid: false };
+      const minor = Math.round(Number(parsed) * 100);
+      return {
+        valid: true,
+        minor,
+        price: minor === target.priceMinor ? undefined : parsed,
+      };
+    }
+
+    function syncPrice() {
+      const choice = chosenPrice();
+      const original = hasPrice
+        ? relistMoney(target.priceMinor, target)
+        : target.priceText || "";
+      priceLine.textContent =
+        choice.valid && choice.price
+          ? `${original} → ${relistMoney(choice.minor, target)}`
+          : original;
+      priceLine.hidden = !priceLine.textContent;
+      if (!hasPrice || running || outcome) return;
+      invalid.hidden = choice.valid || input.value.trim() === "";
+      setFlag(input, "aria-invalid", choice.valid ? "" : "true");
+      confirm.disabled = !choice.valid;
+      confirm.textContent =
+        choice.valid && choice.price
+          ? `Relist for ${relistMoney(choice.minor, target)}`
+          : "Delete and relist";
+      for (const step of steps.children) {
+        step.setAttribute(
+          "aria-pressed",
+          String(choice.valid && String(choice.minor) === step.dataset.minor),
+        );
+      }
+    }
+
+    function showPhase(phase) {
+      status.textContent = RELIST_PHASES[phase] || RELIST_PHASES.saving;
+    }
+
+    function showOutcome(next) {
+      running = false;
+      outcome = next;
+      relistUi.progress = null;
+      relistUi.jobsAt = 0;
+      window.removeEventListener("beforeunload", warnBeforeLeaving);
+      dialog.dataset.state = next.kind;
+      status.textContent = next.text;
+      cancel.disabled = false;
+      cancel.textContent = "Close";
+      discard.hidden = !(next.kind === "open" && !next.deleted);
+      discard.disabled = false;
+      confirm.disabled = false;
+      confirm.hidden = next.kind === "failed" || (next.kind === "done" && !next.newItemId);
+      confirm.textContent = next.kind === "done" ? "Open new listing" : "Retry";
+      if (next.kind === "done" && next.newItemId) {
+        relistUi.relisted.set(target.id, next.newItemId);
+      }
+      (confirm.hidden ? cancel : confirm).focus();
+    }
+
+    async function run(payload, firstPhase) {
+      running = true;
+      outcome = null;
+      dialog.dataset.state = "running";
+      form.hidden = true;
+      notes.hidden = true;
+      intro.hidden = true;
+      status.hidden = false;
+      discard.hidden = true;
+      cancel.disabled = true;
+      confirm.disabled = true;
+      confirm.hidden = false;
+      confirm.textContent = "Relisting…";
+      showPhase(firstPhase);
+      relistUi.progress = showPhase;
+      // Leaving between the delete and the upload would stop the relist.
+      window.addEventListener("beforeunload", warnBeforeLeaving);
+      const response = await send({ type: "VINTRACK_INLINE_RELIST", payload });
+      if (relistUi.dialog === dialog) showOutcome(relistOutcome(response));
+    }
+
+    function finish() {
+      const newId = outcome?.kind === "done" ? outcome.newItemId : "";
+      closeRelistDialog();
+      // The page of a relisted listing shows a listing that is gone.
+      if (newId && currentItemId() === target.id) {
+        window.location.assign(`/items/${newId}`);
+      }
+    }
+
+    // A relist acts on the account: only a real click may start or drop one.
+    confirm.addEventListener("click", (event) => {
+      if (running || !event.isTrusted) return;
+      if (outcome?.kind === "done") {
+        closeRelistDialog();
+        window.location.assign(`/items/${outcome.newItemId}`);
+      } else if (outcome?.kind === "open") {
+        void run({ jobId: outcome.jobId }, outcome.deleted ? "uploading" : "deleting");
+      } else {
+        const choice = chosenPrice();
+        if (!choice.valid) return;
+        void run(
+          {
+            itemId: Number(target.id),
+            ...(choice.price ? { price: choice.price } : {}),
+          },
+          "saving",
+        );
+      }
+    });
+    discard.addEventListener("click", async (event) => {
+      if (running || !event.isTrusted || outcome?.kind !== "open") return;
+      discard.disabled = true;
+      confirm.disabled = true;
+      const response = await send({
+        type: "VINTRACK_INLINE_RELIST_DISCARD",
+        payload: { jobId: outcome.jobId },
+      });
+      relistUi.jobsAt = 0;
+      if (response?.ok) {
+        closeRelistDialog();
+      } else if (relistUi.dialog === dialog) {
+        status.textContent =
+          response?.error || "The relist could not be discarded.";
+        discard.disabled = false;
+        confirm.disabled = false;
+      }
+    });
+    cancel.addEventListener("click", () => {
+      if (!running) finish();
+    });
+    // Escape closes the dialog, except while a relist is running.
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      if (!running) finish();
+    });
+
+    // A second Escape closes a dialog without asking; a running relist keeps
+    // its dialog, so its result is never lost.
+    dialog.addEventListener("close", () => {
+      if (relistUi.dialog !== dialog) return;
+      if (running && typeof dialog.showModal === "function") dialog.showModal();
+      else finish();
+    });
+
+    dialog.append(header, intro, summary, form, notes, status, footer);
+    (document.body || document.documentElement).appendChild(dialog);
+    syncPrice();
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+    if (job) {
+      void run({ jobId: job.id }, job.stage === "deleted" ? "uploading" : "deleting");
+    } else {
+      (hasPrice ? input : confirm).focus();
+    }
+  }
+
+  function cardTarget(link, id) {
+    const card =
+      link.closest(`[data-testid="product-item-id-${id}"]`) ||
+      link.parentElement;
+    const priceText = (
+      card?.querySelector('[data-testid$="--price-text"]')?.textContent || ""
+    ).trim();
+    const image = card?.querySelector("img");
+    return {
+      id,
+      title: listingTitle(link.title),
+      meta: [
+        card?.querySelector('[data-testid$="--description-title"]')
+          ?.textContent,
+        card?.querySelector('[data-testid$="--description-subtitle"]')
+          ?.textContent,
+      ]
+        .map((text) => String(text || "").trim())
+        .filter(Boolean)
+        .join(" · "),
+      image: image?.currentSrc || image?.src || "",
+      priceMinor: parsePriceMinor(priceText),
+      currency: "",
+      priceText,
+    };
+  }
+
+  // Adds a Relist button to every card of the member's own wardrobe.
+  function decorateRelistCards(account) {
+    const own =
+      Boolean(account) &&
+      wardrobeMemberId(window.location.pathname) === account.accountId;
+    if (!own) {
+      for (const stray of document.querySelectorAll(
+        '[data-vintrack-inline="relist-card"]',
+      )) {
+        stray.remove();
+      }
+      return false;
+    }
+    for (const link of document.querySelectorAll(
+      'a[data-testid^="product-item-id-"][data-testid$="--overlay-link"]',
+    )) {
+      const match = /^product-item-id-([1-9]\d*)--overlay-link$/.exec(
+        link.dataset.testid || "",
+      );
+      const host = link.parentElement;
+      if (!match || !host) continue;
+      const id = match[1];
+      if (ownIds.size < 5000) ownIds.add(id);
+      const newId = relistUi.relisted.get(id) || "";
+      let control = null;
+      for (const child of host.children) {
+        if (child.dataset?.vintrackInline === "relist-card") control = child;
+      }
+      if (control && (control.dataset.vtkRelisted || "") === newId) continue;
+      control?.remove();
+      if (newId) {
+        control = node("a", "vtk-relist-card", "Relisted · open new");
+        control.href = `/items/${newId}`;
+      } else {
+        control = node("button", "vtk-relist-card", "Relist");
+        control.type = "button";
+        control.title = "Delete this listing and upload it again with Vintrack";
+        control.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.isTrusted) openRelistDialog(cardTarget(link, id));
+        });
+      }
+      control.dataset.vintrackInline = "relist-card";
+      control.dataset.vtkRelisted = newId;
+      if (window.getComputedStyle(host).position === "static") {
+        host.style.position = "relative";
+      }
+      host.appendChild(control);
+    }
+    return true;
+  }
+
+  function ownsOpenItem(id, account) {
+    if (ownIds.has(id)) return true;
+    // Vinted offers "Edit listing" only to the seller.
+    if (document.querySelector(`a[href*="/items/${id}/edit"]`)) return true;
+    if (id !== loadedItemId) return false;
+    const scripts = document.scripts;
+    if (
+      sellerScan.id !== id ||
+      (!sellerScan.own && sellerScan.scripts !== scripts.length)
+    ) {
+      let own = false;
+      for (const script of scripts) {
+        if (!script.src && mentionsSeller(script.textContent, account.accountId)) {
+          own = true;
+          break;
+        }
+      }
+      sellerScan = { id, scripts: scripts.length, own };
+    }
+    return sellerScan.own;
+  }
+
+  // Adds a Relist button to the page of one of the member's own listings.
+  function renderRelistItem(account) {
+    const id = currentItemId();
+    const show =
+      Boolean(account && id) &&
+      !relistUi.relisted.has(id) &&
+      ownsOpenItem(id, account);
+    if (!show) {
+      for (const stray of document.querySelectorAll(
+        '[data-vintrack-inline="relist-item"]',
+      )) {
+        stray.remove();
+      }
+      return;
+    }
+    for (const [target, slot] of itemTargets()) {
+      if (!target) continue;
+      let button = null;
+      for (const child of target.children) {
+        if (child.dataset?.vintrackInline === "relist-item") button = child;
+      }
+      if (!button) {
+        button = node("button", "vtk-relist-item", "↻ Relist with Vintrack");
+        button.type = "button";
+        button.dataset.vintrackInline = "relist-item";
+        button.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.isTrusted) return;
+          const product = readProduct(id);
+          openRelistDialog({
+            id,
+            title:
+              product?.name ||
+              (document.querySelector("h1")?.textContent || "").trim(),
+            meta: "",
+            image: product?.image || "",
+            priceMinor: product?.priceMinor ?? null,
+            currency: product?.currency || "",
+            priceText: "",
+          });
+        });
+      }
+      const anchor = target.querySelector(
+        `:scope > [data-vintrack-companion-button="${slot}"]`,
+      );
+      if (anchor) {
+        if (anchor.nextElementSibling !== button) anchor.after(button);
+      } else if (target.firstElementChild !== button) {
+        target.prepend(button);
+      }
+    }
+  }
+
+  // Relists that stopped halfway, shown in the member's own wardrobe.
+  function renderRelistJobs(ownWardrobe) {
+    let card = document.querySelector('[data-vintrack-inline="relist-jobs"]');
+    if (!ownWardrobe) {
+      card?.remove();
+      return;
+    }
+    if (
+      !relistUi.jobsRequest &&
+      !relistUi.dialog &&
+      document.visibilityState === "visible" &&
+      Date.now() - relistUi.jobsAt > RELIST_JOBS_REFRESH_MS
+    ) {
+      relistUi.jobsAt = Date.now();
+      relistUi.jobsRequest = send({ type: "VINTRACK_INLINE_RELIST_JOBS" })
+        .then((response) => {
+          relistUi.jobs =
+            response?.ok && Array.isArray(response.jobs) ? response.jobs : [];
+          scheduleRender(0);
+        })
+        .finally(() => {
+          relistUi.jobsRequest = null;
+        });
+    }
+    const jobs = relistUi.dialog ? [] : relistUi.jobs;
+    if (jobs.length === 0) {
+      card?.remove();
+      return;
+    }
+    const signature = JSON.stringify(jobs);
+    if (card?.dataset.vtkSignature === signature) return;
+    const next = node("section", "vtk-relist-jobs");
+    next.dataset.vintrackInline = "relist-jobs";
+    next.dataset.vtkSignature = signature;
+    next.setAttribute("aria-label", "Unfinished relists");
+    const header = node("header", "vtk-panel-header");
+    header.append(
+      node("span", "vtk-mark", "V"),
+      node("strong", "", "Unfinished relists"),
+    );
+    next.appendChild(header);
+    for (const job of jobs) {
+      const deleted = job.stage === "deleted";
+      const row = node("div", "vtk-relist-job");
+      const copy = node("div", "vtk-row-copy");
+      copy.append(
+        node("strong", "", job.title || `Listing ${job.sourceItemId}`),
+        node(
+          "span",
+          "",
+          job.running
+            ? "Running…"
+            : `${
+                deleted
+                  ? "Deleted on Vinted, not uploaded again yet."
+                  : "Still live on Vinted."
+              } ${relistProblem(job.errorCode)}`,
+        ),
+      );
+      const retry = node("button", "vtk-row-action", "Retry");
+      retry.type = "button";
+      retry.disabled = job.running;
+      retry.addEventListener("click", (event) => {
+        // Retrying continues right away, without another confirmation.
+        if (!event.isTrusted) return;
+        openRelistDialog(
+          { id: String(job.sourceItemId), title: job.title },
+          job,
+        );
+        scheduleRender(0);
+      });
+      row.append(copy, retry);
+      next.appendChild(row);
+    }
+    if (card) card.replaceWith(next);
+    else (document.body || document.documentElement).appendChild(next);
+  }
+
+  function renderRelist() {
+    const account = relistAccount();
+    renderRelistJobs(decorateRelistCards(account));
+    renderRelistItem(account);
+  }
+
+  extensionApi.runtime.onMessage?.addListener((message) => {
+    if (message?.type === "VINTRACK_INLINE_RELIST_PROGRESS") {
+      relistUi.progress?.(message.payload?.phase);
+    }
+  });
+
   // ---- Vintrack index -----------------------------------------------------
 
   function refreshIndex() {
@@ -772,9 +1480,11 @@
       .then((response) => {
         if (response?.ok && response.index) {
           state.maps = buildIndexMaps(response.index);
+          state.relist = response.index.relist || null;
           scheduleRender(0);
         } else if (response?.ok && response.configured === false) {
           state.maps = null;
+          state.relist = null;
           indexNextAt = Date.now() + INDEX_UNLINKED_RETRY_MS;
           scheduleRender(0);
         } else {
@@ -910,11 +1620,17 @@
     if (!state.ready) return;
     const pageContext = context();
     const cards = decorateCards(pageContext);
+    // Before the insights panel, which sits below the Relist button.
+    renderRelist();
     renderItemPage(pageContext);
+    const settings = pageContext.settings;
     if (
-      pageContext.settings &&
-      (pageContext.settings.badges || pageContext.settings.itemPanel) &&
-      (cards > 0 || currentItemId())
+      settings &&
+      (((settings.badges || settings.itemPanel) &&
+        (cards > 0 || currentItemId())) ||
+        // The index names the account whose listings get a Relist button.
+        (settings.relist &&
+          (currentItemId() || wardrobeMemberId(window.location.pathname))))
     ) {
       refreshIndex();
     }

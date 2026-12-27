@@ -297,6 +297,7 @@ async function clearLocalExtensionState() {
   }
   syncTimers.clear();
   inlineFeedCache = null;
+  inlineRelistJobsCache = null;
   await extensionApi.storage.local.remove([
     ...Object.values(STORAGE_KEYS),
     ...Object.values(INLINE_STORAGE_KEYS),
@@ -1947,7 +1948,7 @@ const relistInFlight = new Set();
 
 // Runs one relist step in a Vinted tab of the listing's region. The step is
 // one request sequence; Vintrack decides whether and when to run the next.
-async function handleBrowserRelist(payload) {
+async function handleBrowserRelist(payload, preferredTab) {
   const step = payload?.step;
   const domain = sanitizeDomain(String(payload?.domain || ""));
   const accountId = Number(payload?.accountId || 0);
@@ -1972,7 +1973,15 @@ async function handleBrowserRelist(payload) {
   try {
     let tabId;
     try {
-      ({ tabId } = await ensureVintedBuyTab(`https://${domain}/`));
+      // A relist started on Vinted runs in the tab the member is looking at.
+      if (
+        typeof preferredTab?.id === "number" &&
+        domainFromUrl(preferredTab.url || "") === domain
+      ) {
+        tabId = preferredTab.id;
+      } else {
+        ({ tabId } = await ensureVintedBuyTab(`https://${domain}/`));
+      }
     } catch {
       // Nothing was sent to Vinted.
       return { ok: false, code: "network", tab: "unavailable" };
@@ -1989,6 +1998,219 @@ async function handleBrowserRelist(payload) {
   } finally {
     relistInFlight.delete(key);
   }
+}
+
+// ---- Relists started on Vinted pages ---------------------------------------
+//
+// The Relist button on the member's own listings runs the same steps as Your
+// Listings in Vintrack: Vintrack saves the listing, then each step is claimed,
+// run once in the Vinted tab and reported back before the next one starts.
+
+// Saving a listing downloads its photos; a claimed upload carries them back.
+const RELIST_API_TIMEOUT_MS = 90 * 1000;
+// The same pause the server run keeps between the delete and the upload.
+const RELIST_PAUSE_AFTER_DELETE_MS = 3000;
+const RELIST_JOBS_TTL_MS = 30 * 1000;
+const RELIST_STAGES = ["snapshotted", "deleted", "completed", "discarded"];
+const inlineRelistRunning = new Set();
+let inlineRelistJobsCache = null;
+
+function relistApi(path, options = {}) {
+  return companionApiRequest(`/api/extension/relist${path}`, {
+    timeoutMs: RELIST_API_TIMEOUT_MS,
+    ...options,
+  });
+}
+
+// Jobs are drawn into Vinted pages, so only the expected shapes pass.
+function sanitizeRelistJob(job) {
+  const id = Number(job?.id || 0);
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  const itemId = (value) => {
+    const parsed = Number(value || 0);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
+  };
+  return {
+    id,
+    sourceItemId: itemId(job.source_item_id),
+    newItemId: itemId(job.new_item_id),
+    stage: RELIST_STAGES.includes(job.stage) ? job.stage : "",
+    errorCode: /^[a-z_]{1,30}$/.test(String(job.error_code || ""))
+      ? job.error_code
+      : "",
+    title: String(job.title || "").slice(0, 200),
+    running: job.running === true,
+  };
+}
+
+function relistApiFailure(result) {
+  return {
+    ok: false,
+    status: result.status,
+    code:
+      typeof result.data?.code === "string" ? result.data.code.slice(0, 40) : "",
+    error: result.error,
+  };
+}
+
+// Runs the remaining steps of a saved relist in the member's Vinted tab.
+async function runInlineRelistJob(jobId, tab, notify) {
+  // At most: delete, upload, and the claim that reports the outcome.
+  for (let round = 0; round < 3; round += 1) {
+    const claim = await relistApi(`/${jobId}/claim`, { method: "POST" });
+    if (!claim.ok) return relistApiFailure(claim);
+    const step = claim.data;
+    if (step?.step === "done" || step?.step === "blocked") {
+      return { ok: true, job: sanitizeRelistJob(step.job) };
+    }
+    if (step?.step !== "delete" && step?.step !== "create") {
+      return { ok: false, error: "Vintrack sent an unknown relist step." };
+    }
+
+    notify(step.step === "delete" ? "deleting" : "uploading");
+    const result = await handleBrowserRelist(
+      {
+        step: step.step,
+        domain: step.domain,
+        accountId: step.account_id,
+        sourceItemId: step.source_item_id,
+        ...(step.step === "create"
+          ? { item: step.item, photos: step.photos }
+          : {}),
+      },
+      tab,
+    );
+    const report = result?.ok
+      ? {
+          step: step.step,
+          ok: true,
+          ...(step.step === "create" ? { new_item_id: result.newItemId } : {}),
+        }
+      : {
+          step: step.step,
+          ok: false,
+          // No answer after an upload may still mean a new listing.
+          error_code:
+            result?.code || (step.step === "create" ? "uncertain" : "network"),
+        };
+    const reported = await relistApi(`/${jobId}/report`, {
+      method: "POST",
+      body: report,
+    });
+    if (!reported.ok) return relistApiFailure(reported);
+    const job = sanitizeRelistJob(reported.data?.job);
+    if (!report.ok || job?.stage !== "deleted") return { ok: true, job };
+    await new Promise((resolve) =>
+      setTimeout(resolve, RELIST_PAUSE_AFTER_DELETE_MS),
+    );
+  }
+  return { ok: false, error: "The relist did not finish." };
+}
+
+// A relist outlasts the idle time after which Chrome stops the service worker.
+function keepWorkerAlive() {
+  let timer = null;
+  const tick = () => {
+    try {
+      Promise.resolve(extensionApi.runtime.getPlatformInfo?.()).catch(() => {});
+    } catch {
+      // Only a keepalive; the relist itself is unaffected.
+    }
+    timer = setTimeout(tick, 20 * 1000);
+  };
+  timer = setTimeout(tick, 20 * 1000);
+  return () => clearTimeout(timer);
+}
+
+// Starts a relist for `itemId`, or continues the unfinished relist `jobId`.
+async function handleInlineRelist(payload, sender) {
+  const itemId = Number(payload?.itemId || 0);
+  const retryJobId = Number(payload?.jobId || 0);
+  const price = payload?.price;
+  const retry = Number.isSafeInteger(retryJobId) && retryJobId > 0;
+  if (
+    (!retry && !(Number.isSafeInteger(itemId) && itemId > 0)) ||
+    (price !== undefined &&
+      (typeof price !== "string" ||
+        !/^[0-9]{1,6}(\.[0-9]{1,2})?$/.test(price) ||
+        Number(price) <= 0))
+  ) {
+    return { ok: false, error: "This listing cannot be relisted." };
+  }
+  const key = retry ? `job:${retryJobId}` : `item:${itemId}`;
+  if (inlineRelistRunning.has(key)) {
+    return { ok: false, error: "This relist is already running." };
+  }
+  inlineRelistRunning.add(key);
+  const releaseWorker = keepWorkerAlive();
+  const tab = sender?.tab;
+  const notify = (phase) => {
+    if (typeof tab?.id !== "number") return;
+    Promise.resolve(
+      extensionApi.tabs.sendMessage(tab.id, {
+        type: "VINTRACK_INLINE_RELIST_PROGRESS",
+        payload: { phase },
+      }),
+    ).catch(() => {});
+  };
+  try {
+    let jobId = retryJobId;
+    if (!retry) {
+      // Saves the listing and its photos; nothing is deleted yet.
+      notify("saving");
+      const started = await relistApi("", {
+        method: "POST",
+        body: { item_id: itemId, ...(price ? { price } : {}) },
+      });
+      const job = started.ok ? sanitizeRelistJob(started.data?.job) : null;
+      if (!job) {
+        return started.ok
+          ? { ok: false, error: "Vintrack did not save the listing." }
+          : relistApiFailure(started);
+      }
+      jobId = job.id;
+    }
+    return await runInlineRelistJob(jobId, tab, notify);
+  } finally {
+    releaseWorker();
+    inlineRelistRunning.delete(key);
+    inlineRelistJobsCache = null;
+  }
+}
+
+// Unfinished relists of the member; shared by all Vinted tabs.
+async function inlineRelistJobs() {
+  if (
+    inlineRelistJobsCache &&
+    Date.now() - inlineRelistJobsCache.fetchedAt < RELIST_JOBS_TTL_MS
+  ) {
+    return inlineRelistJobsCache.response;
+  }
+  const result = await relistApi("");
+  const response = result.ok
+    ? {
+        ok: true,
+        jobs: (Array.isArray(result.data?.jobs) ? result.data.jobs : [])
+          .map(sanitizeRelistJob)
+          .filter(
+            (job) =>
+              job && (job.stage === "snapshotted" || job.stage === "deleted"),
+          )
+          .slice(0, 10),
+      }
+    : relistApiFailure(result);
+  inlineRelistJobsCache = { fetchedAt: Date.now(), response };
+  return response;
+}
+
+async function discardInlineRelist(payload) {
+  const jobId = Number(payload?.jobId || 0);
+  if (!Number.isSafeInteger(jobId) || jobId <= 0) {
+    return { ok: false, error: "Unknown relist." };
+  }
+  const result = await relistApi(`/${jobId}`, { method: "DELETE" });
+  inlineRelistJobsCache = null;
+  return result.ok ? { ok: true } : relistApiFailure(result);
 }
 
 async function handleBrowserBuy(payload) {
@@ -2290,7 +2512,10 @@ async function companionApiRequest(path, options = {}) {
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12000);
+  const timeout = setTimeout(
+    () => controller.abort(),
+    options.timeoutMs || 12000,
+  );
   try {
     const response = await fetch(`${appOrigin}${path}`, {
       method: options.method || "GET",
@@ -2312,6 +2537,7 @@ async function companionApiRequest(path, options = {}) {
         ok: false,
         status: response.status,
         error: companionErrorMessage(response.status, data),
+        data,
       };
     }
     return { ok: true, status: response.status, data };
@@ -2411,7 +2637,14 @@ function sanitizeInlineIndex(data) {
         ? watch.currencyCode
         : null,
     }));
-  return { monitors, finds, watches };
+  // The linked account whose own listings get a Relist button.
+  const relistDomain = sanitizeDomain(String(data?.relist?.domain || ""));
+  const relist =
+    /^[1-9]\d{0,19}$/.test(String(data?.relist?.accountId || "")) &&
+    isVintedDomain(relistDomain)
+      ? { accountId: String(data.relist.accountId), domain: relistDomain }
+      : null;
+  return { monitors, finds, watches, relist };
 }
 
 let inlineIndexRequest = null;
@@ -2649,6 +2882,26 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
         message.type === "VINTRACK_INLINE_INDEX"
           ? await inlineIndexSnapshot()
           : await inlineFeedSnapshot(),
+      );
+      return;
+    }
+
+    if (
+      message?.type === "VINTRACK_INLINE_RELIST" ||
+      message?.type === "VINTRACK_INLINE_RELIST_JOBS" ||
+      message?.type === "VINTRACK_INLINE_RELIST_DISCARD"
+    ) {
+      // Only a Vinted page of this browser may start or change a relist.
+      if (!isSupportedVintedSender(sender)) {
+        sendResponse({ ok: false, error: "Unauthorized extension sender" });
+        return;
+      }
+      sendResponse(
+        message.type === "VINTRACK_INLINE_RELIST"
+          ? await handleInlineRelist(message.payload, sender)
+          : message.type === "VINTRACK_INLINE_RELIST_JOBS"
+            ? await inlineRelistJobs()
+            : await discardInlineRelist(message.payload),
       );
       return;
     }

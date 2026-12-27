@@ -20,14 +20,16 @@ export async function GET(request: Request) {
     try {
         // A disabled feature yields an empty section instead of an error, so
         // the remaining inline badges keep working.
-        const [liveFeed, priceWatch] = await Promise.all([
+        const [liveFeed, priceWatch, relist] = await Promise.all([
             getFeatureAccessForUser("live_feed", userId),
             getFeatureAccessForUser("price_watch", userId),
+            getFeatureAccessForUser("relist_listings", userId),
         ]);
         return extensionJson(
             await getExtensionInlineIndex(userId, {
                 finds: liveFeed.allowed,
                 watches: priceWatch.allowed,
+                relist: relist.allowed,
             }),
         );
     } catch {

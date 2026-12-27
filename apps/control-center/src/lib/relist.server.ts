@@ -54,13 +54,79 @@ export function parseRelistReport(value: unknown): RelistReport | null {
     return { step: input.step, ok: false, error_code: code };
 }
 
-// Forwards an authorized relist request to vinted-service. A relist that runs
-// longer than this request keeps going there and is stored, so a timeout here
-// never leaves a listing in an unknown state.
-export async function forwardRelist(
+export type RelistStart = { item_id: number; price?: string };
+
+// The listing to relist and, optionally, its new price.
+export function parseRelistStart(
+    value: unknown,
+): RelistStart | { error: string } {
+    const body = (value && typeof value === "object" ? value : {}) as Record<
+        string,
+        unknown
+    >;
+    const itemId = body.item_id;
+    if (
+        typeof itemId !== "number" ||
+        !Number.isSafeInteger(itemId) ||
+        itemId <= 0
+    ) {
+        return { error: "item_id is required" };
+    }
+    const price = body.price;
+    if (
+        price !== undefined &&
+        (typeof price !== "string" ||
+            !/^[0-9]{1,6}(\.[0-9]{1,2})?$/.test(price) ||
+            Number(price) <= 0)
+    ) {
+        return {
+            error: "price must be a positive amount with at most two decimals",
+        };
+    }
+    return { item_id: itemId, ...(price ? { price } : {}) };
+}
+
+export type RelistRequest = {
+    method: "GET" | "POST" | "DELETE";
+    body?: unknown;
+};
+
+// Sends a relist request for an already authorized member to vinted-service.
+// A relist that runs longer than this request keeps going there and is
+// stored, so a timeout here never leaves a listing in an unknown state.
+export async function requestRelist(
+    userId: string,
     path: string,
-    init: { method: "GET" | "POST" | "DELETE"; body?: unknown },
-) {
+    init: RelistRequest,
+): Promise<{ status: number; data: unknown }> {
+    try {
+        const res = await fetch(`${API_URL}${path}`, {
+            method: init.method,
+            headers: {
+                "Content-Type": "application/json",
+                "X-User-ID": userId,
+            },
+            body:
+                init.body === undefined ? undefined : JSON.stringify(init.body),
+            cache: "no-store",
+        });
+        const data = await res.json().catch(() => ({
+            error: "Invalid response from the Vinted service",
+        }));
+        return { status: res.status, data };
+    } catch {
+        return {
+            status: 502,
+            data: {
+                error: "The relist did not answer in time. Reload to see its current state.",
+                code: "RELIST_UNREACHABLE",
+            },
+        };
+    }
+}
+
+// Forwards a relist request of the signed-in member.
+export async function forwardRelist(path: string, init: RelistRequest) {
     const session = await auth();
     if (!session?.user?.id) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -72,28 +138,6 @@ export async function forwardRelist(
     );
     if (featureDenied) return featureDenied;
 
-    try {
-        const res = await fetch(`${API_URL}${path}`, {
-            method: init.method,
-            headers: {
-                "Content-Type": "application/json",
-                "X-User-ID": session.user.id,
-            },
-            body:
-                init.body === undefined ? undefined : JSON.stringify(init.body),
-            cache: "no-store",
-        });
-        const data = await res.json().catch(() => ({
-            error: "Invalid response from the Vinted service",
-        }));
-        return NextResponse.json(data, { status: res.status });
-    } catch {
-        return NextResponse.json(
-            {
-                error: "The relist did not answer in time. Reload to see its current state.",
-                code: "RELIST_UNREACHABLE",
-            },
-            { status: 502 },
-        );
-    }
+    const { status, data } = await requestRelist(session.user.id, path, init);
+    return NextResponse.json(data, { status });
 }

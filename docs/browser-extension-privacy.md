@@ -85,6 +85,17 @@ these badges. While toasts are enabled and a Vinted tab is visible, recent
 monitor finds are requested about every 20 seconds. These features only read
 the page that is already open; they send no requests to Vinted.
 
+When Relist Listings is enabled for the user, the snapshot also names the
+linked Vinted account ID and its regional domain. The extension uses them to
+add a Relist button to the user's own wardrobe and own listing pages; it reads
+the member ID from the page address and the seller ID from the open page.
+Nothing is sent when the button or its dialog is shown. Only after the user
+confirms the dialog does the extension send the listing ID and, if changed, the
+new price to Vintrack. Vintrack saves the listing and its photos, and the open
+Vinted tab then deletes the listing and uploads it again with the user's Vinted
+session. While the user's own wardrobe is visible, the extension asks Vintrack
+at most once a minute for relists that did not finish.
+
 To mark listings as seen and show a price change since the last visit, the
 extension stores the IDs of up to 2,000 opened Vinted listings together with
 the first and last visit time and the price shown on the page. This history,

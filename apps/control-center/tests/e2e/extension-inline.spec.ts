@@ -16,6 +16,8 @@ type Seed = {
     storage: Record<string, unknown>;
     index: unknown;
     feed: unknown[];
+    /** Answers of the background script by message type. */
+    responses?: Record<string, unknown>;
 };
 
 type TestWindow = {
@@ -151,6 +153,13 @@ async function openVinted(page: Page, path: string, html: string, seed: Seed) {
                                 configured: true,
                                 items: state.feed,
                             };
+                        }
+                        if (
+                            message.type &&
+                            state.responses &&
+                            message.type in state.responses
+                        ) {
+                            return state.responses[message.type];
                         }
                         return { ok: true };
                     },
@@ -499,6 +508,7 @@ test("lets the member tune the Vinted integration from the companion", async ({
         seen: true,
         itemPanel: true,
         toasts: false,
+        relist: true,
         mutedKeywords: ["replica", "damaged"],
         highlightKeywords: [],
     });
@@ -521,4 +531,248 @@ test("lets the member tune the Vinted integration from the companion", async ({
     await expect(
         page.getByRole("button", { name: "Clear seen history" }),
     ).toBeDisabled();
+});
+
+const relistIndex = {
+    ...index,
+    relist: { accountId: "42", domain: "www.vinted.de" },
+};
+const wardrobePage = `<!doctype html><html lang="de"><body>
+<div style="display:flex;flex-wrap:wrap;gap:16px;padding:16px">
+${card("9001", "Carhartt Jacke", "Carhartt", "20,00 €")}
+${card("9003", "Wollmantel", "COS", "15,00 €")}
+</div></body></html>`;
+const relistButtons = (page: Page) =>
+    page.locator('[data-vintrack-inline="relist-card"]');
+const relistDialog = (page: Page) =>
+    page.locator('dialog[data-vintrack-inline="relist-dialog"]');
+
+test("relists a listing from the member's own wardrobe after confirmation", async ({
+    page,
+}) => {
+    await openVinted(page, "/member/42-jane", wardrobePage, {
+        storage: {},
+        index: relistIndex,
+        feed: [],
+        responses: {
+            VINTRACK_INLINE_RELIST: {
+                ok: true,
+                job: { id: 7, stage: "completed", newItemId: 9002 },
+            },
+            VINTRACK_INLINE_RELIST_JOBS: { ok: true, jobs: [] },
+        },
+    });
+    await page.clock.runFor(500);
+    await expect(relistButtons(page)).toHaveText(["Relist", "Relist"]);
+    // Opening the dialog sends nothing.
+    await relistButtons(page).first().click();
+    const dialog = relistDialog(page);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator(".vtk-dialog-listing-copy strong")).toHaveText(
+        "Carhartt Jacke",
+    );
+    await expect(dialog.locator(".vtk-dialog-price")).toHaveText("20,00 €");
+    expect(await messages(page, "VINTRACK_INLINE_RELIST")).toHaveLength(0);
+
+    const price = dialog.getByRole("textbox", { name: "New price" });
+    await expect(price).toHaveValue("20.00");
+    await price.fill("abc");
+    await expect(
+        dialog.getByRole("button", { name: "Delete and relist" }),
+    ).toBeDisabled();
+    await dialog.getByRole("button", { name: "−10 %" }).click();
+    await expect(price).toHaveValue("18.00");
+    await expect(dialog.locator(".vtk-dialog-price")).toHaveText(
+        "20,00 € → 18,00 €",
+    );
+    await dialog.getByRole("button", { name: "Relist for 18,00 €" }).click();
+
+    expect(await messages(page, "VINTRACK_INLINE_RELIST")).toEqual([
+        {
+            type: "VINTRACK_INLINE_RELIST",
+            payload: { itemId: 9001, price: "18.00" },
+        },
+    ]);
+    await expect(dialog.getByRole("status")).toHaveText(
+        "Relisted. The new listing is live on Vinted.",
+    );
+    await expect(
+        dialog.getByRole("button", { name: "Open new listing" }),
+    ).toBeVisible();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await page.clock.runFor(300);
+    await expect(dialog).toHaveCount(0);
+    // The old card now points at the new listing and cannot be relisted again.
+    await expect(relistButtons(page)).toHaveText([
+        "Relisted · open new",
+        "Relist",
+    ]);
+    await expect(relistButtons(page).first()).toHaveAttribute(
+        "href",
+        "/items/9002",
+    );
+
+    // The same price keeps the listing's price.
+    await relistButtons(page).nth(1).click();
+    await relistDialog(page)
+        .getByRole("button", { name: "Delete and relist" })
+        .click();
+    expect((await messages(page, "VINTRACK_INLINE_RELIST"))[1]).toEqual({
+        type: "VINTRACK_INLINE_RELIST",
+        payload: { itemId: 9003 },
+    });
+    await relistDialog(page).getByRole("button", { name: "Close" }).click();
+
+    await setStorage(page, { vintrackInlineSettings: { relist: false } });
+    await page.clock.runFor(300);
+    await expect(relistButtons(page)).toHaveCount(0);
+});
+
+test("offers no relist outside the linked account's own listings", async ({
+    page,
+}) => {
+    // Another member's wardrobe.
+    await openVinted(page, "/member/43-someone", wardrobePage, {
+        storage: {},
+        index: relistIndex,
+        feed: [],
+    });
+    await page.clock.runFor(500);
+    await expect(chips(page, "9001")).toHaveCount(0);
+    await expect(relistButtons(page)).toHaveCount(0);
+    expect(await messages(page, "VINTRACK_INLINE_RELIST_JOBS")).toHaveLength(0);
+});
+
+test("offers no relist while the feature or the account link is missing", async ({
+    page,
+}) => {
+    await openVinted(page, "/member/42", wardrobePage, {
+        storage: {},
+        index: { ...index, relist: null },
+        feed: [],
+    });
+    await page.clock.runFor(500);
+    await expect(relistButtons(page)).toHaveCount(0);
+});
+
+const ownItemPage = (sellerId: string) =>
+    itemPage.replace(
+        "<main",
+        `<script>self.__next_f=[];self.__next_f.push([1,"{\\"seller_id\\":\\"${sellerId}\\"}"])</script><main`,
+    );
+
+test("relists from the page of an own listing and keeps a stopped relist retryable", async ({
+    page,
+}) => {
+    await openVinted(page, "/items/300-wool-coat", ownItemPage("42"), {
+        storage: {},
+        index: relistIndex,
+        feed: [],
+        responses: {
+            VINTRACK_INLINE_RELIST: {
+                ok: true,
+                job: { id: 7, stage: "deleted", errorCode: "challenge" },
+            },
+            VINTRACK_INLINE_RELIST_DISCARD: { ok: true },
+        },
+    });
+    await page.clock.runFor(500);
+    const button = page.locator(
+        '#sidebar > [data-vintrack-inline="relist-item"]',
+    );
+    await expect(button).toHaveText("↻ Relist with Vintrack");
+    // Track price, then Relist, then the remaining sidebar.
+    expect(
+        await page
+            .locator("#sidebar > *")
+            .evaluateAll((nodes) =>
+                nodes.map(
+                    (node) =>
+                        (node as HTMLElement).dataset.vintrackCompanionButton ||
+                        (node as HTMLElement).dataset.vintrackInline ||
+                        (node as HTMLElement).dataset.testid,
+                ),
+            ),
+    ).toEqual(["item-desktop", "relist-item", "slot-container"]);
+
+    await button.click();
+    const dialog = relistDialog(page);
+    await expect(dialog.locator(".vtk-dialog-listing-copy strong")).toHaveText(
+        "Wool coat",
+    );
+    await expect(dialog.locator(".vtk-dialog-price")).toHaveText("€15.00");
+    await dialog.getByRole("button", { name: "Delete and relist" }).click();
+    await expect(dialog.getByRole("status")).toHaveText(
+        /^The listing was deleted but not uploaded again yet\. It stays saved in Vintrack\. Vinted asked for a security check/,
+    );
+    // A deleted listing can only be retried, never discarded.
+    await expect(dialog.getByRole("button", { name: "Discard" })).toBeHidden();
+    await dialog.getByRole("button", { name: "Retry" }).click();
+    expect(await messages(page, "VINTRACK_INLINE_RELIST")).toEqual([
+        { type: "VINTRACK_INLINE_RELIST", payload: { itemId: 300 } },
+        { type: "VINTRACK_INLINE_RELIST", payload: { jobId: 7 } },
+    ]);
+});
+
+test("shows no relist button on another seller's listing", async ({ page }) => {
+    await openVinted(page, "/items/300-wool-coat", ownItemPage("421"), {
+        storage: {},
+        index: relistIndex,
+        feed: [],
+    });
+    await page.clock.runFor(500);
+    await expect(
+        page.locator('[data-vintrack-inline="relist-item"]'),
+    ).toHaveCount(0);
+});
+
+test("lists unfinished relists in the own wardrobe", async ({ page }) => {
+    await openVinted(page, "/member/42", wardrobePage, {
+        storage: {},
+        index: relistIndex,
+        feed: [],
+        responses: {
+            VINTRACK_INLINE_RELIST_JOBS: {
+                ok: true,
+                jobs: [
+                    {
+                        id: 8,
+                        sourceItemId: 9009,
+                        stage: "snapshotted",
+                        errorCode: "network",
+                        title: "Synthetic <b>jacket</b>",
+                        running: false,
+                    },
+                ],
+            },
+            VINTRACK_INLINE_RELIST: {
+                ok: true,
+                job: { id: 8, stage: "snapshotted", errorCode: "network" },
+            },
+            VINTRACK_INLINE_RELIST_DISCARD: { ok: true },
+        },
+    });
+    await page.clock.runFor(500);
+    const jobs = page.locator('[data-vintrack-inline="relist-jobs"]');
+    await expect(jobs.locator(".vtk-relist-job strong")).toHaveText(
+        "Synthetic <b>jacket</b>",
+    );
+    await expect(jobs.locator(".vtk-relist-job span")).toHaveText(
+        "Still live on Vinted. Vinted did not answer. Keep this tab open, then retry.",
+    );
+    await jobs.getByRole("button", { name: "Retry" }).click();
+    const dialog = relistDialog(page);
+    await expect(dialog.getByRole("status")).toHaveText(
+        /^Nothing was deleted\./,
+    );
+    expect(await messages(page, "VINTRACK_INLINE_RELIST")).toEqual([
+        { type: "VINTRACK_INLINE_RELIST", payload: { jobId: 8 } },
+    ]);
+    // A relist whose listing is still live can be dropped.
+    await dialog.getByRole("button", { name: "Discard" }).click();
+    await page.clock.runFor(300);
+    await expect(dialog).toHaveCount(0);
+    expect(await messages(page, "VINTRACK_INLINE_RELIST_DISCARD")).toEqual([
+        { type: "VINTRACK_INLINE_RELIST_DISCARD", payload: { jobId: 8 } },
+    ]);
 });

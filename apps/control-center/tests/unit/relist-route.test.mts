@@ -36,17 +36,22 @@ class NextResponse extends Response {
     static json = Response.json;
 }
 
-function relistModules(forwarded: Array<[string, unknown]>) {
-    const helper = load("../../src/lib/relist.server.ts", {
+function relistHelper() {
+    return load("../../src/lib/relist.server.ts", {
         "server-only": {},
         "@/auth": { auth: async () => ({ user: { id: "synthetic-member" } }) },
         "@/lib/features.server": { guardApiFeature: async () => null },
         "next/server": { NextResponse },
     });
+}
+
+function relistModules(forwarded: Array<[string, unknown]>) {
+    const helper = relistHelper();
     return {
         "@/lib/relist.server": {
             isRelistId: helper.isRelistId,
             parseRelistReport: helper.parseRelistReport,
+            parseRelistStart: helper.parseRelistStart,
             forwardRelist: async (path: string, init: unknown) => {
                 forwarded.push([path, init]);
                 return Response.json({ ok: true });
@@ -207,4 +212,159 @@ test("browser relist reports forward only fixed fields", async () => {
             },
         ],
     ]);
+});
+
+// The extension routes authenticate with the browser link token instead of
+// the dashboard session.
+function extensionModules(
+    forwarded: Array<[string, string, unknown]>,
+    options: { linked?: boolean; allowed?: boolean } = {},
+) {
+    const helper = relistHelper();
+    const extensionAuth = {
+        extensionJson: (body: unknown, status = 200) =>
+            Response.json(body, { status }),
+        extensionOptions: () => new Response(null, { status: 204 }),
+        authenticateExtensionRequest: async () =>
+            options.linked === false
+                ? {
+                      ok: false,
+                      response: Response.json(
+                          { error: "Unauthorized" },
+                          { status: 401 },
+                      ),
+                  }
+                : { ok: true, principal: { userId: "synthetic-member" } },
+    };
+    const forwarder = load("../../src/lib/relist-extension.server.ts", {
+        "server-only": {},
+        "@/lib/extension-auth.server": extensionAuth,
+        "@/lib/features.server": {
+            getFeatureAccessForUser: async (feature: string) =>
+                options.allowed === false
+                    ? { allowed: false, feature, reason: "disabled" }
+                    : { allowed: true, feature },
+        },
+        "@/lib/relist.server": {
+            requestRelist: async (
+                userId: string,
+                path: string,
+                init: unknown,
+            ) => {
+                forwarded.push([userId, path, init]);
+                return { status: 200, data: { ok: true } };
+            },
+        },
+    });
+    return {
+        "@/lib/extension-auth.server": extensionAuth,
+        "@/lib/relist-extension.server": forwarder,
+        "@/lib/relist.server": {
+            isRelistId: helper.isRelistId,
+            parseRelistReport: helper.parseRelistReport,
+            parseRelistStart: helper.parseRelistStart,
+        },
+    };
+}
+
+test("extension relists always run in the browser for the linked member", async () => {
+    const forwarded: Array<[string, string, unknown]> = [];
+    const modules = extensionModules(forwarded);
+    const route = load("../../src/app/api/extension/relist/route.ts", modules);
+    const claim = load(
+        "../../src/app/api/extension/relist/[id]/claim/route.ts",
+        modules,
+    );
+    const report = load(
+        "../../src/app/api/extension/relist/[id]/report/route.ts",
+        modules,
+    );
+    const discard = load(
+        "../../src/app/api/extension/relist/[id]/route.ts",
+        modules,
+    );
+    const params = (id: string) => ({ params: Promise.resolve({ id }) });
+    const body = (value: unknown) => ({ json: async () => value });
+
+    for (const value of [
+        null,
+        { item_id: "9001" },
+        { item_id: 9001, price: "9,99" },
+    ]) {
+        assert.equal((await route.POST(body(value))).status, 400);
+    }
+    assert.equal((await claim.POST({}, params("../42"))).status, 400);
+    assert.equal((await discard.DELETE({}, params("4/2"))).status, 400);
+    assert.equal(
+        (await report.POST(body({ step: "publish", ok: true }), params("42")))
+            .status,
+        400,
+    );
+    assert.equal(forwarded.length, 0);
+
+    await route.GET({});
+    await route.POST(
+        body({ item_id: 9001, executor: "server", price: "8.50", raw: "x" }),
+    );
+    await claim.POST({}, params("42"));
+    await report.POST(
+        body({ step: "create", ok: true, new_item_id: 77, raw: "x" }),
+        params("42"),
+    );
+    await discard.DELETE({}, params("42"));
+    assert.deepEqual(JSON.parse(JSON.stringify(forwarded)), [
+        ["synthetic-member", "/api/items/relist", { method: "GET" }],
+        [
+            "synthetic-member",
+            "/api/items/relist",
+            {
+                method: "POST",
+                body: { item_id: 9001, price: "8.50", executor: "browser" },
+            },
+        ],
+        [
+            "synthetic-member",
+            "/api/items/relist/42/browser/claim",
+            { method: "POST" },
+        ],
+        [
+            "synthetic-member",
+            "/api/items/relist/42/browser/report",
+            {
+                method: "POST",
+                body: { step: "create", ok: true, new_item_id: 77 },
+            },
+        ],
+        ["synthetic-member", "/api/items/relist/42", { method: "DELETE" }],
+    ]);
+});
+
+test("extension relists need a linked browser and the relist feature", async () => {
+    for (const [options, status] of [
+        [{ linked: false }, 401],
+        [{ allowed: false }, 403],
+    ] as const) {
+        const forwarded: Array<[string, string, unknown]> = [];
+        const modules = extensionModules(forwarded, options);
+        const route = load(
+            "../../src/app/api/extension/relist/route.ts",
+            modules,
+        );
+        const claim = load(
+            "../../src/app/api/extension/relist/[id]/claim/route.ts",
+            modules,
+        );
+        assert.equal((await route.GET({})).status, status);
+        assert.equal(
+            (await route.POST({ json: async () => ({ item_id: 9001 }) }))
+                .status,
+            status,
+        );
+        assert.equal(
+            (await claim.POST({}, { params: Promise.resolve({ id: "42" }) }))
+                .status,
+            status,
+        );
+        assert.equal(forwarded.length, 0);
+    }
 });
