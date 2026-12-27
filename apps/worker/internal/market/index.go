@@ -10,8 +10,10 @@ import (
 )
 
 const (
-	// MaxListingsPerRegion bounds memory and the cost of one estimate.
-	MaxListingsPerRegion = 20000
+	// MaxListingsPerRegion bounds memory, roughly 1.5 KB each, and the cost of
+	// one estimate. A busy region fills half of it in a day and a half, and
+	// rare products need offers from more than one day.
+	MaxListingsPerRegion = 40000
 	// ListingMaxAge is how long an asking price counts as current.
 	ListingMaxAge = 30 * 24 * time.Hour
 
@@ -345,7 +347,7 @@ func (r *regionIndex) similar(target *entry, now time.Time) []match {
 		}
 		matches = append(matches, match{
 			entry: candidate, similarity: similarity,
-			logPrice: candidate.logPrice + conditionAdjustment(target.condition, candidate.condition),
+			logPrice: candidate.logPrice + conditionAdjustment(target.features.types, target.condition, candidate.condition),
 			same:     same,
 			model:    model,
 		})

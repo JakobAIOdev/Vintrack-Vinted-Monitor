@@ -75,10 +75,27 @@ var conditionLogFactor = [...]float64{
 	ConditionNewWithTags:    0.43,
 }
 
+// electronicsLogFactor is the same for electronics. A used console or phone
+// does what a new one does, so its condition moves the price far less than that
+// of shoes or clothing. The values come from consoles and phones.
+var electronicsLogFactor = [...]float64{
+	ConditionUnknown:        0,
+	ConditionSatisfactory:   -0.30,
+	ConditionGood:           -0.17,
+	ConditionVeryGood:       0,
+	ConditionNewWithoutTags: 0.06,
+	ConditionNewWithTags:    0.14,
+}
+
+const electronicTypes = typePhone | typeTablet | typeComputer | typeGraphicsCard | typeConsole | typeController
+
 // conditionAdjustment converts a comparable's price to the item's condition.
-func conditionAdjustment(item, comparable Condition) float64 {
+func conditionAdjustment(types typeSet, item, comparable Condition) float64 {
 	if item == ConditionUnknown || comparable == ConditionUnknown {
 		return 0
+	}
+	if types&electronicTypes != 0 {
+		return electronicsLogFactor[item] - electronicsLogFactor[comparable]
 	}
 	return conditionLogFactor[item] - conditionLogFactor[comparable]
 }

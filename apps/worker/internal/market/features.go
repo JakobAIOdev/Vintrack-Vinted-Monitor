@@ -122,7 +122,7 @@ var typeWords = wordTable(map[typeSet]string{
 var specialWords = wordTable(map[specialSet]string{
 	specialAccessory: "case cases hulle handyhulle schutzhulle coque coques etui cover covers custodia capinha protector schutzfolie folie szklo panzerglas pellicola ladekabel charger ladegerat chargeur caricatore chargeurs cable kabel cavo ladowarka adapter strap armband bracelet holder halterung sleeve faceplate skin ovitek carcasa funda hoesje kryt obal pokrowiec skal husa display screen ecran schermo bildschirm wyswietlacz akku battery batterie batteria bateria backcover rahmen motherboard mainboard scocca chassis",
 	specialEmpty:     "empty leer leere leerer vuoto vuota puste pusty pudelko karton verpackung originalverpackung packaging boite caixa vazia ovp",
-	specialBroken:    "broken defekt defekte defekter defekten casse cassee rotto rotta hs uszkodzony uszkodzona uszkodzone ersatzteile bastler kaputt faulty spares repair untested damaged defect defectueux roto avariado nefunkcni ricambi ricambio cracked",
+	specialBroken:    "broken defekt defekte defekter defekten casse cassee rotto rotta hs uszkodzony uszkodzona uszkodzone ersatzteile bastler kaputt faulty spares repair untested damaged reparatur defect defectueux roto avariado nefunkcni ricambi ricambio cracked",
 	specialLot:       "lot lots lote lotto bundle paket paczka konvolut joblot stock restposten balik pakiet pack",
 	specialSample:    "miniature miniatures miniatur sample samples probe proben echantillon echantillons tester mostra muestra probka",
 	specialLocked:    "locked gesperrt gesperrtes simlock bloccato blocat zablokowany bloque bloquee bloqueado icloud",
@@ -135,11 +135,15 @@ var (
 	negationWords  = wordSet("no not non without ohne kein keine nicht sans senza sin sem bez zonder pas never")
 	// partWords only mean spare parts after "for" or "spare": "all original
 	// parts" and "9 pezzi" do not.
-	partWords      = wordSet("parts pezzi czesci onderdelen piezas pieces teile")
-	partPrefixes   = wordSet("for spare per fur pour na voor para")
-	batteryWords   = wordSet("akku battery batterie batteria bateria")
-	unlockWords    = wordSet("unlocked clean off free frei removed debloque entsperrt sbloccato")
-	wantedWords    = wordSet("suche cherche recherche szukam cerco busco procuro wtb wanted hledam caut gesucht gezocht")
+	partWords     = wordSet("parts pezzi czesci onderdelen piezas pieces teile")
+	partPrefixes  = wordSet("for spare per fur pour na voor para")
+	batteryWords  = wordSet("akku battery batterie batteria bateria")
+	unlockWords   = wordSet("unlocked clean off free frei removed debloque entsperrt sbloccato")
+	wantedWords   = wordSet("suche cherche recherche szukam cerco cercasi busco procuro wtb wanted hledam caut gesucht gezocht")
+	brokenPhrases = phraseList("fonctionne pas", "fonctionne plus", "marche pas", "marche plus", "en panne", "pour pieces", "non funziona", "non funzionante",
+		"funktioniert nicht", "geht nicht", "not working", "doesn t work", "does not work", "no funciona", "nao funciona", "werkt niet", "nie dziala")
+	// Offers that are not for sale at their price, or not at all.
+	unsalePhrases  = phraseList("ne pas acheter", "ne pas achete", "nicht kaufen", "non comprare", "no comprar", "do not buy", "don t buy", "not for sale")
 	forWords       = wordSet("for fur pour per para dla voor pro til")
 	deviceWords    = wordSet("iphone ipad airpods samsung galaxy macbook pixel huawei xiaomi")
 	consoleWords   = wordSet("konsole konsolen console consoles consola consolas konsola konsoli consolle")
@@ -385,6 +389,15 @@ func findSpecials(tokens []string) specialSet {
 	var special specialSet
 	storage := storagePattern.MatchString(strings.Join(tokens, " "))
 	inclusion := -10
+	joined := " " + strings.Join(tokens, " ") + " "
+	names := func(phrase string) bool { return strings.Contains(joined, phrase) }
+	if slices.ContainsFunc(brokenPhrases, names) {
+		special |= specialBroken
+	}
+	// "Ich möchte eine PS5 kaufen" wants one; a seller writes "verkaufen".
+	if slices.ContainsFunc(unsalePhrases, names) || names(" mochte ") && names(" kaufen ") {
+		special |= specialWanted
+	}
 	for index, token := range tokens {
 		previous := ""
 		if index > 0 {
