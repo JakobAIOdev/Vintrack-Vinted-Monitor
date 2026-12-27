@@ -59,6 +59,10 @@ func TestHardComparisons(t *testing.T) {
 		{"spare battery", iphones, stock{"Akku für iPhone 14", "Apple", "", 15, 1}, 5, false},
 		{"locked phone", iphones, stock{"iPhone 14 iCloud gesperrt", "Apple", "", 60, 1}, none, false},
 		{"other storage", iphones, stock{"iPhone 14 512GB", "Apple", "", 200, 1}, none, false},
+		{"broken camera", iphones, stock{"iPhone 14 128GB caméra avant ne fonctionne pas", "Apple", "", 180, 1}, none, false},
+		{"offer that must not be bought", iphones, stock{"iPhone 14 128GB ne pas acheter", "Apple", "", 60, 1}, none, false},
+		{"wanted in a sentence", iphones, stock{"Ich möchte ein iPhone 14 128GB kaufen", "Apple", "", 100, 1}, none, false},
+		{"for sale in a sentence", iphones, stock{"Ich möchte mein iPhone 14 128GB verkaufen", "Apple", "", 180, 1}, 250, true},
 		{"wanted ad", iphones, stock{"Suche iPhone 14", "Apple", "", 100, 1}, none, false},
 
 		{"same console", console, stock{"Playstation 5", "Sony", "", 260, 1}, 355, true},

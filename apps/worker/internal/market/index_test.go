@@ -89,6 +89,25 @@ func TestEstimateConvertsConditions(t *testing.T) {
 	}
 }
 
+func TestConditionMattersLessForElectronics(t *testing.T) {
+	index, now := NewIndex(), time.Now()
+	var consoles []Listing
+	for id := int64(100); id < 114; id++ {
+		consoles = append(consoles, offer(id, "PS5 Slim Konsole", 60000))
+	}
+	index.Add("de", consoles)
+	// 650 EUR for a new console is close to the usual price, not a deal.
+	unworn, good := offer(1, "PS5 Slim", 65000), offer(2, "PS5 Slim", 50000)
+	unworn.Condition, good.Condition = "Neu, mit Etikett", "Gut"
+	fresh, used := index.Estimate("de", unworn, now), index.Estimate("de", good, now)
+	if fresh == nil || used == nil || fresh.MedianMinor != 69000 || used.MedianMinor != 50500 {
+		t.Fatalf("new = %+v, good = %+v", fresh, used)
+	}
+	if IsDeal(unworn.PriceMinor, "EUR", fresh) {
+		t.Fatal("a new console near the usual price was called a deal")
+	}
+}
+
 func TestEstimateStaysSilentWithoutAgreement(t *testing.T) {
 	index, now := NewIndex(), time.Now()
 	index.Add("de", offers(100, "Nike Jacke", 500, 1000, 2000, 4000, 8000, 16000, 32000, 64000))
