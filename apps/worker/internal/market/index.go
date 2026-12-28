@@ -496,7 +496,7 @@ func withoutImplausible(byPrice []match) []match {
 			kept = append(kept, item)
 		}
 	}
-	if len(kept) < minSameProduct || len(kept)*4 < len(byPrice)*3 {
+	if len(kept) < minSameProduct || len(kept)*3 < len(byPrice)*2 {
 		return byPrice
 	}
 	return kept

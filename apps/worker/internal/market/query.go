@@ -29,7 +29,7 @@ func ProductQuery(listing Listing) string {
 			}
 		}
 	}
-	for _, word := range withoutSize(titleWords(fold(listing.Title)), listing.Size) {
+	for _, word := range withoutSize(listingWords(listing), listing.Size) {
 		_, joined := joinedPlatforms[word]
 		switch {
 		case joined:
@@ -64,5 +64,5 @@ func isFamilyNumber(models []string, word string) bool {
 	if len(word) > 2 {
 		return false
 	}
-	return containsWord(models, word) || containsWord(models, "jordan"+word) || containsWord(models, "force"+word)
+	return containsWord(models, word) || containsWord(models, "iphone"+word) || containsWord(models, "jordan"+word) || containsWord(models, "force"+word)
 }
