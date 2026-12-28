@@ -149,26 +149,30 @@ var (
 	brokenPhrases = phraseList("fonctionne pas", "fonctionne plus", "marche pas", "marche plus", "en panne", "pour pieces", "non funziona", "non funzionante",
 		"funktioniert nicht", "geht nicht", "not working", "doesn t work", "does not work", "no funciona", "nao funciona", "werkt niet", "nie dziala")
 	// Offers that are not for sale at their price, or not at all.
-	unsalePhrases  = phraseList("ne pas acheter", "ne pas achete", "nicht kaufen", "non comprare", "no comprar", "do not buy", "don t buy", "not for sale")
-	forWords       = wordSet("for fur pour per para dla voor pro til")
-	deviceWords    = wordSet("iphone ipad airpods samsung galaxy macbook pixel huawei xiaomi")
-	consoleWords   = wordSet("konsole konsolen console consoles consola consolas konsola konsoli consolle")
-	digitalWords   = wordSet("digitale digitaal cyfrowa numerique")
-	gameWords      = wordSet("jeu jeux game games spiel spiele juego juegos gioco giochi gra gry jogo jogos hra hry joc spel")
-	consoleNeutral = wordSet("sony nintendo microsoft playstation disc disk disque disco lecteur laufwerk lettore digital digitale digitaal cyfrowa numerique edition slim pro oled lite tb gb go one series x s fat standard version bundle v1 v2 modell model konsola")
-	fauxWords      = wordSet("faux fake kunst kunstleder kunstledermantel imitation imitat eco vegan vegane pu simili similicuir polipiel ecopelle finta synthetic synthetisch sztuczna")
-	shoePartWords  = wordSet("lacets laces schnursenkel lacci cordones veters insoles semelles einlegesohlen solette plantillas inlegzolen")
-	leatherWords   = wordSet("leder leather cuir pelle skora skory skorzana skorzany cuero couro kozeny piele lader echtleder lederjacke lederhose ledermantel lederweste lederrock leerjas lambskin lammleder suede wildleder daim")
-	collabPhrases  = []string{"travis scott", "off white", "fragment", "sacai", "union la", "stussy", "a ma maniere", "kaws", "tom sachs", "supreme", "dior", "comme des garcons", "patta", "concepts", "ben jerry", "ben and jerry", "chunky dunky", "swarovski", "takashi murakami", "yayoi kusama", "nike sb", "undefeated", "aime leon dore", "jjjjound", "palace", "corteiz", "bad bunny", "pharrell", "wales bonner", "kith", "drake", "nocta"}
-	collabTokens   = phraseList(collabPhrases...)
-	fragranceWords = wordSet("parfum perfume parfem profumo perfum perfumy edp edt cologne fragrance")
-	romanNumerals  = map[string]string{"ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6", "vii": "7", "viii": "8", "ix": "9", "xi": "11", "xii": "12"}
-	numberedFamily = map[string]string{"jordan": "jordan", "retro": "jordan", "force": "force"}
-	sizeWords      = wordSet("size taille talla taglia tamanho grosse gr maat rozmiar storlek marime velikost eu uk us eur t w l m s x")
-	vestWords      = wordSet("vest weste gilet bodywarmer waistcoat")
-	paddedWords    = wordSet("puffer pufferjacke pufferweste puff doudoune doudounes piumino piumini winterjacke wintermantel quilted padded gesteppt gesteppte matelasse matelassee imbottito imbottita trapuntato puchowa puchowka zimowa")
-	knitWords      = wordSet("knit knitted knitwear jumper cardigan strickpullover strickjacke strickpulli strickcardigan strick gestrickt zopfstrick zopfmuster zopfstrickpullover maglione maglioncino maille torsade torsadee cable trecce sueter svetr wollpullover wolle wool merino cashmere cachemire kaschmir")
-	sweatWords     = wordSet("sweat sweatshirt sweatshirts hoodie hoody hoodies felpa felpe crewneck mikina fleece kapuzenpullover sweatjacke kapuzenjacke")
+	unsalePhrases = phraseList("ne pas acheter", "ne pas achete", "nicht kaufen", "non comprare", "no comprar", "do not buy", "don t buy", "not for sale")
+	// devicePartWords are parts and accessories next to the name of a device.
+	// On their own they are materials or furniture.
+	devicePartWords = wordSet("vitre vitres verre verres trempe trempes vetro temperato glass glas panzerglas szklo protection protections protezione support supporto stand standfuss chassis scocche battrie battrerie batteries akkus kamera camera fotocamera magsafe lightning housse custodie hullen hoesjes telefoonhoesje handyhullen")
+	letteredPhones  = wordSet("x xr xs se")
+	forWords        = wordSet("for fur pour per para dla voor pro til")
+	deviceWords     = wordSet("iphone ipad airpods samsung galaxy macbook pixel huawei xiaomi")
+	consoleWords    = wordSet("konsole konsolen console consoles consola consolas konsola konsoli consolle")
+	digitalWords    = wordSet("digitale digitaal cyfrowa numerique")
+	gameWords       = wordSet("jeu jeux game games spiel spiele juego juegos gioco giochi gra gry jogo jogos hra hry joc spel")
+	consoleNeutral  = wordSet("sony nintendo microsoft playstation disc disk disque disco lecteur laufwerk lettore digital digitale digitaal cyfrowa numerique edition slim pro oled lite tb gb go one series x s fat standard version bundle v1 v2 modell model konsola")
+	fauxWords       = wordSet("faux fake kunst kunstleder kunstledermantel imitation imitat eco vegan vegane pu simili similicuir polipiel ecopelle finta synthetic synthetisch sztuczna")
+	shoePartWords   = wordSet("lacets laces schnursenkel lacci cordones veters insoles semelles einlegesohlen solette plantillas inlegzolen")
+	leatherWords    = wordSet("leder leather cuir pelle skora skory skorzana skorzany cuero couro kozeny piele lader echtleder lederjacke lederhose ledermantel lederweste lederrock leerjas lambskin lammleder suede wildleder daim")
+	collabPhrases   = []string{"travis scott", "off white", "fragment", "sacai", "union la", "stussy", "a ma maniere", "kaws", "tom sachs", "supreme", "dior", "comme des garcons", "patta", "concepts", "ben jerry", "ben and jerry", "chunky dunky", "swarovski", "takashi murakami", "yayoi kusama", "nike sb", "undefeated", "aime leon dore", "jjjjound", "palace", "corteiz", "bad bunny", "pharrell", "wales bonner", "kith", "drake", "nocta"}
+	collabTokens    = phraseList(collabPhrases...)
+	fragranceWords  = wordSet("parfum perfume parfem profumo perfum perfumy edp edt cologne fragrance")
+	romanNumerals   = map[string]string{"ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6", "vii": "7", "viii": "8", "ix": "9", "xi": "11", "xii": "12"}
+	numberedFamily  = map[string]string{"jordan": "jordan", "retro": "jordan", "force": "force"}
+	sizeWords       = wordSet("size taille talla taglia tamanho grosse gr maat rozmiar storlek marime velikost eu uk us eur t w l m s x")
+	vestWords       = wordSet("vest weste gilet bodywarmer waistcoat")
+	paddedWords     = wordSet("puffer pufferjacke pufferweste puff doudoune doudounes piumino piumini winterjacke wintermantel quilted padded gesteppt gesteppte matelasse matelassee imbottito imbottita trapuntato puchowa puchowka zimowa")
+	knitWords       = wordSet("knit knitted knitwear jumper cardigan strickpullover strickjacke strickpulli strickcardigan strick gestrickt zopfstrick zopfmuster zopfstrickpullover maglione maglioncino maille torsade torsadee cable trecce sueter svetr wollpullover wolle wool merino cashmere cachemire kaschmir")
+	sweatWords      = wordSet("sweat sweatshirt sweatshirts hoodie hoody hoodies felpa felpe crewneck mikina fleece kapuzenpullover sweatjacke kapuzenjacke")
 	// poloBrandNext follow "Polo" where it belongs to a brand or a motif.
 	poloBrandNext   = wordSet("ralph rl lauren by sport bear the club assn jeans")
 	platformAliases = []struct{ from, to string }{
@@ -270,7 +274,7 @@ const brandlessWords = 4
 
 func extractFeatures(listing Listing) features {
 	title := fold(listing.Title)
-	titleTokens := titleWords(title)
+	titleTokens := listingWords(listing)
 	brandTokens := brandWords(listing.Brand)
 	categories := parseCategories(listing.Categories)
 	var result features
@@ -393,6 +397,17 @@ func brandWords(brand string) []string {
 	return words
 }
 
+// playAliases are short for the console, but only where the brand says so.
+var playAliases = strings.NewReplacer(" play 5 ", " ps5 ", " play5 ", " ps5 ", " play 4 ", " ps4 ", " play4 ", " ps4 ")
+
+func listingWords(listing Listing) []string {
+	words := titleWords(fold(listing.Title))
+	if brand := tokenize(listing.Brand); slices.Contains(brand, "playstation") || slices.Contains(brand, "sony") {
+		words = strings.Fields(playAliases.Replace(" " + strings.Join(words, " ") + " "))
+	}
+	return words
+}
+
 // titleWords splits a folded title and joins what sellers write in two words.
 func titleWords(title string) []string {
 	title = volumePattern.ReplaceAllString(title, " ")
@@ -426,6 +441,7 @@ func findSpecials(tokens []string) specialSet {
 	if slices.ContainsFunc(unsalePhrases, names) || names(" mochte ") && names(" kaufen ") {
 		special |= specialWanted
 	}
+	device := slices.ContainsFunc(tokens, func(token string) bool { return has(deviceWords, token) || has(platformWords, token) })
 	for index, token := range tokens {
 		previous := ""
 		if index > 0 {
@@ -452,6 +468,9 @@ func findSpecials(tokens []string) specialSet {
 		if kind&specialEmpty != 0 && index > 0 && !emptied && !has(onlyWords, previous) &&
 			(token == "ovp" || index > 1 && (has(insideWords, previous) || has(insideWords, tokens[index-2]))) {
 			kind &^= specialEmpty
+		}
+		if device && has(devicePartWords, token) {
+			kind |= specialAccessory
 		}
 		// "Lacets New Balance 530" is no pair of shoes, which come with laces.
 		if index < 3 && has(shoePartWords, token) {
@@ -563,6 +582,11 @@ func (f *features) addPlatform(tokens []string, categories []int, tooDearForGame
 			unexplained++
 		}
 	}
+	// "Disc drive for PS5" is a part, "Console PS5" is not.
+	if !console && !game && !handheld && forPlatform(tokens) {
+		f.special |= specialAccessory
+		return
+	}
 	if game || !console && unexplained > 0 && !tooDearForGame && !handheld {
 		f.types = typeGame
 	} else {
@@ -572,6 +596,13 @@ func (f *features) addPlatform(tokens []string, categories []int, tooDearForGame
 			f.special &^= specialLot
 		}
 	}
+}
+
+// forPlatform reports whether the first platform a title names is only what
+// the item is made for.
+func forPlatform(tokens []string) bool {
+	index := slices.IndexFunc(tokens, func(token string) bool { return has(platformWords, token) })
+	return index > 1 && has(forWords, tokens[index-1])
 }
 
 // addMeasures reads the properties that change the price of one product.
@@ -663,6 +694,10 @@ func (f *features) addModels(tokens []string) {
 				f.models = append(f.models, family+number)
 				continue
 			}
+		}
+		if previous == "iphone" && has(letteredPhones, token) {
+			f.models = append(f.models, previous+token)
+			continue
 		}
 		if f.types&clothingTypes != 0 && garmentNumber.MatchString(token) {
 			continue

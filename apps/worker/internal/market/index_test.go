@@ -190,10 +190,10 @@ func TestEstimateIgnoresFewBaitOffers(t *testing.T) {
 		return all
 	}
 	index := NewIndex()
-	index.Add("de", offers(100, "Sony PS5 Pro", prices(10)...))
+	index.Add("de", offers(100, "Sony PS5 Pro", prices(12)...))
 	estimate := index.Estimate("de", offer(1, "PS5 Pro", 100000), now)
-	if estimate == nil || estimate.Confidence != ConfidenceHigh || estimate.SampleSize != 30 || estimate.MedianMinor < 120000 {
-		t.Fatalf("a quarter of bait offers hid the price: %+v", estimate)
+	if estimate == nil || estimate.Confidence != ConfidenceHigh || estimate.SampleSize != 28 || estimate.MedianMinor < 120000 {
+		t.Fatalf("bait offers hid the price: %+v", estimate)
 	}
 	// Two prices for one title are no price level.
 	index = NewIndex()
