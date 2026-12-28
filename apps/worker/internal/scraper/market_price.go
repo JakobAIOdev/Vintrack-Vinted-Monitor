@@ -76,6 +76,7 @@ func (e *Engine) syncMarketRegions(ctx context.Context, monitors []model.Monitor
 		for index, row := range stored {
 			listings[index] = row.Listing
 			listings[index].Currency = model.RegionCurrency(region)
+			listings[index].Relevant = true // nothing else is stored
 		}
 		e.market.index.Add(region, listings)
 		log.Printf("[market:%s] enabled with %d stored comparable listings", region, len(listings))
@@ -113,6 +114,7 @@ func (e *Engine) addMarketListings(monitor model.Monitor, items []model.VintedIt
 	listings := make([]market.Listing, 0, len(items))
 	for _, item := range items {
 		if listing, ok := marketListing(item, domain, currency, categories, now); ok {
+			listing.Relevant = monitor.MarketSignalsEnabled
 			listings = append(listings, listing)
 		}
 	}
@@ -123,6 +125,9 @@ func (e *Engine) addMarketListings(monitor model.Monitor, items []model.VintedIt
 	e.market.mu.Lock()
 	defer e.market.mu.Unlock()
 	for _, listing := range changed {
+		if !listing.Relevant {
+			continue
+		}
 		if len(e.market.pending) >= maxPendingMarketListings {
 			return
 		}
