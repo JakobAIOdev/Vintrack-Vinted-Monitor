@@ -47,8 +47,13 @@ func TestObserveMarketPageIgnoresPriceLimitedAndUnusedRegions(t *testing.T) {
 	foreign := marketTestItem(99, "1.0", "Nike Dunk Low")
 	foreign.Price.Currency = "PLN"
 	engine.observeMarketPage(model.Monitor{ID: 3, Region: "de"}, append(marketTestPage(8, "30.0"), foreign), time.Now())
+	// Members without market prices only fill free space in memory.
+	if got := engine.market.index.Len("de"); got != 8 || len(engine.market.pending) != 0 {
+		t.Fatalf("indexed %d, pending %d, want 8 and none stored", got, len(engine.market.pending))
+	}
+	engine.observeMarketPage(model.Monitor{ID: 4, Region: "de", MarketSignalsEnabled: true}, marketTestPage(8, "30.0"), time.Now())
 	if got := engine.market.index.Len("de"); got != 8 || len(engine.market.pending) != 8 {
-		t.Fatalf("indexed %d, pending %d, want 8", got, len(engine.market.pending))
+		t.Fatalf("indexed %d, pending %d, want 8 stored once they are relevant", got, len(engine.market.pending))
 	}
 }
 

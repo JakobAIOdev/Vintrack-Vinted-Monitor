@@ -74,6 +74,7 @@ func TestHardComparisons(t *testing.T) {
 		{"short for PlayStation", console, stock{"Play5", "PlayStation", "", 260, 1}, 355, true},
 		{"drive for the console", console, stock{"Lecteur de disque pour PlayStation 5", "PlayStation", "", 100, 1}, none, false},
 		{"back glass", iphones, stock{"Vitre arrière iPhone 14 blanc", "Apple iPhone 14", "", 15, 1}, 5, false},
+		{"case in an unknown language", iphones, stock{"iPhone 14 maskica", "Apple", "", 8, 1}, none, false},
 		{"phone with a screen protector", iphones, stock{"iPhone 14 128GB avec verre trempé", "Apple", "", 180, 1}, 250, true},
 		{"phone named by letters", iphones, stock{"iPhone XS", "Apple iPhone 14", "", 50, 1}, none, false},
 		{"unusual words at a console's price", console, stock{"PS5 Barzahlung Abholung", "PlayStation", "", 260, 1}, 355, true},

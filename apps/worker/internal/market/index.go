@@ -33,6 +33,10 @@ const (
 	maxPerSeller         = 2
 	exampleCount         = 4
 
+	// otherThingShare: below a tenth of the usual price an offer is a case, a
+	// part or a placeholder price, whatever language its title is in.
+	otherThingShare = 10
+
 	// maxLogSpread is the widest interquartile range, in log price, that still
 	// describes a price level: P75 at most ~2.2 times P25. Beyond that the
 	// comparables disagree too much and no estimate is given.
@@ -74,6 +78,9 @@ type Listing struct {
 	// Categories are the comma-separated category IDs of the search that found
 	// the listing, or empty for a search in all categories.
 	Categories string
+	// Relevant marks a listing found by a search of a member who uses market
+	// prices. Other searches of the region only fill the space that is left.
+	Relevant bool
 }
 
 // Example is a comparable listing shown to the member as evidence.
@@ -165,7 +172,8 @@ func (x *Index) region(name string, create bool) *regionIndex {
 	return region
 }
 
-// Add stores listings and returns those that are new or changed their price.
+// Add stores listings and returns those that are new, changed their price or
+// became relevant.
 // Callers must only pass pages fetched without a price limit: a page cut off
 // at 40 EUR would make every listing look expensive.
 func (x *Index) Add(regionName string, listings []Listing) []Listing {
@@ -184,7 +192,9 @@ func (x *Index) Add(regionName string, listings []Listing) []Listing {
 			if listing.Categories == "" {
 				listing.Categories = existing.listing.Categories
 			}
-			if existing.listing.PriceMinor == listing.PriceMinor && existing.listing.Categories == listing.Categories {
+			listing.Relevant = listing.Relevant || existing.listing.Relevant
+			if existing.listing.PriceMinor == listing.PriceMinor && existing.listing.Categories == listing.Categories &&
+				existing.listing.Relevant == listing.Relevant {
 				if listing.SeenAt.After(existing.listing.SeenAt) {
 					existing.listing.SeenAt = listing.SeenAt
 				}
@@ -245,7 +255,14 @@ func (r *regionIndex) evict(limit int) {
 	for _, item := range r.entries {
 		all = append(all, item)
 	}
-	sort.Slice(all, func(i, j int) bool { return all[i].listing.SeenAt.Before(all[j].listing.SeenAt) })
+	// Busy searches nobody compares prices for would otherwise push out the
+	// offers of a rare product within hours.
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].listing.Relevant != all[j].listing.Relevant {
+			return !all[i].listing.Relevant
+		}
+		return all[i].listing.SeenAt.Before(all[j].listing.SeenAt)
+	})
 	for _, item := range all[:max(0, len(all)-limit)] {
 		r.remove(item.listing.ID)
 	}
@@ -281,6 +298,14 @@ type match struct {
 // against. When there are too few, merely similar listings still show the
 // usual range, but never with high confidence.
 func (x *Index) Estimate(regionName string, item Listing, now time.Time) *Estimate {
+	estimate := x.estimate(regionName, item, now)
+	if estimate != nil && estimate.Confidence == ConfidenceHigh && item.PriceMinor*otherThingShare < estimate.MedianMinor {
+		return nil
+	}
+	return estimate
+}
+
+func (x *Index) estimate(regionName string, item Listing, now time.Time) *Estimate {
 	if x == nil || item.PriceMinor <= 0 {
 		return nil
 	}

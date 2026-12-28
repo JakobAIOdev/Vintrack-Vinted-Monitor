@@ -260,6 +260,32 @@ func TestPlainClothingHasAUsualPrice(t *testing.T) {
 	}
 }
 
+func TestRelevantListingsOutliveOthers(t *testing.T) {
+	index := NewIndex()
+	relevant := offer(1, "Carhartt Detroit", 9000)
+	relevant.Relevant, relevant.SeenAt = true, time.Now().Add(-48*time.Hour)
+	seenByAnother := offer(2, "Carhartt Detroit", 9000)
+	seenByAnother.SeenAt = relevant.SeenAt
+	index.Add("de", []Listing{relevant, seenByAnother})
+	seenByAnother.Relevant = true
+	if changed := index.Add("de", []Listing{seenByAnother}); len(changed) != 1 || !changed[0].Relevant {
+		t.Fatalf("a listing that became relevant must be reported once: %+v", changed)
+	}
+	seenByAnother.Relevant = false
+	if changed := index.Add("de", []Listing{seenByAnother}); len(changed) != 0 {
+		t.Fatalf("a relevant listing stays relevant: %+v", changed)
+	}
+	batch := make([]Listing, 0, MaxListingsPerRegion*11/10)
+	for id := int64(10); len(batch) < cap(batch); id++ {
+		batch = append(batch, offer(id, "Nike Dunk", 5000))
+	}
+	index.Add("de", batch)
+	region := index.region("de", false)
+	if index.Len("de") != MaxListingsPerRegion || region.entries[1] == nil || region.entries[2] == nil {
+		t.Fatal("listings of other searches pushed out the relevant ones")
+	}
+}
+
 func TestRegionsShareTheMemory(t *testing.T) {
 	if Limit(0) != MaxListingsPerRegion || Limit(1) != MaxListingsPerRegion || Limit(16)*16 > MaxListings {
 		t.Fatalf("limits = %d, %d, %d", Limit(0), Limit(1), Limit(16))
