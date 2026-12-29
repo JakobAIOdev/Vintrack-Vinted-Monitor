@@ -2034,9 +2034,6 @@ func (s *Store) ClaimFreeProxiesDueForCheckWithRegionLimits(ctx context.Context,
 					fph.id,
 					fph.proxy_id,
 					fph.region,
-					source_choice.source,
-					fp.protocol,
-					source_choice.region_affine,
 					CASE
 						WHEN fph.status = 'active' THEN 0
 						WHEN fph.success_count > 0 THEN 1
@@ -2062,13 +2059,6 @@ func (s *Store) ClaimFreeProxiesDueForCheckWithRegionLimits(ctx context.Context,
 					fph.score DESC,
 					MD5(fp.proxy_url || ':' || fph.region)
 					) AS proxy_rank,
-					(
-						LEAST(1.0, GREATEST(0.0,
-							(COALESCE(source_stats.success_count, 0) + 1.0) /
-							(COALESCE(source_stats.success_count, 0) + COALESCE(source_stats.failure_count, 0) + 2.0)
-						)) +
-						LEAST(1.0, GREATEST(0.0, COALESCE(source_stats.success_ewma, 0.5)))
-					) / 2.0 AS source_yield_score,
 					(fph.success_count + 1.0) /
 						(fph.success_count + fph.failure_count + 20.0) AS proxy_yield_score,
 					fp.last_success_at AS global_last_success_at,
@@ -2080,30 +2070,6 @@ func (s *Store) ClaimFreeProxiesDueForCheckWithRegionLimits(ctx context.Context,
 					) AS hourly_order
 				FROM free_proxy_health fph
 				JOIN free_proxies fp ON fp.id = fph.proxy_id
-				CROSS JOIN LATERAL (
-					SELECT
-						COALESCE((
-							SELECT BTRIM(source_name)
-							FROM unnest(array_append(COALESCE(fp.sources, ARRAY[]::text[]), fp.source)) source_name
-							WHERE BTRIM(source_name) <> ''
-							ORDER BY
-								CASE WHEN LOWER(BTRIM(source_name)) = 'iplocate:' || LOWER(fph.region)
-								       OR LOWER(BTRIM(source_name)) LIKE '%:' || LOWER(fph.region)
-									THEN 0 ELSE 1 END,
-								BTRIM(source_name)
-							LIMIT 1
-						), fp.source) AS source,
-						EXISTS (
-							SELECT 1
-							FROM unnest(array_append(COALESCE(fp.sources, ARRAY[]::text[]), fp.source)) source_name
-							WHERE LOWER(BTRIM(source_name)) = 'iplocate:' || LOWER(fph.region)
-							   OR LOWER(BTRIM(source_name)) LIKE '%:' || LOWER(fph.region)
-						) AS region_affine
-				) source_choice
-				LEFT JOIN free_proxy_source_health_stats source_stats
-				  ON source_stats.region = fph.region
-				 AND source_stats.source = source_choice.source
-				 AND source_stats.protocol = fp.protocol
 				WHERE fph.region = ANY($1)
 				  AND ($5::jsonb IS NULL OR COALESCE(($5::jsonb ->> fph.region)::int, 0) > 0)
 				  AND fp.status <> 'disabled'
@@ -2118,12 +2084,27 @@ func (s *Store) ClaimFreeProxiesDueForCheckWithRegionLimits(ctx context.Context,
 				  AND (fph.next_check_at IS NULL OR fph.next_check_at <= NOW())
 				  AND CASE $4
 					WHEN 'promotion' THEN fph.status = 'pending' AND fph.success_streak = 1 AND fph.failure_streak = 0
-					WHEN 'explore' THEN fph.last_checked_at IS NULL AND NOT source_choice.region_affine
-					WHEN 'region_affine' THEN fph.success_count = 0 AND source_choice.region_affine
+					WHEN 'explore' THEN fph.last_checked_at IS NULL AND NOT EXISTS (
+							SELECT 1
+							FROM unnest(array_append(COALESCE(fp.sources, ARRAY[]::text[]), fp.source)) source_name
+							WHERE LOWER(BTRIM(source_name)) = 'iplocate:' || LOWER(fph.region)
+							   OR LOWER(BTRIM(source_name)) LIKE '%:' || LOWER(fph.region)
+						)
+					WHEN 'region_affine' THEN fph.success_count = 0 AND EXISTS (
+							SELECT 1
+							FROM unnest(array_append(COALESCE(fp.sources, ARRAY[]::text[]), fp.source)) source_name
+							WHERE LOWER(BTRIM(source_name)) = 'iplocate:' || LOWER(fph.region)
+							   OR LOWER(BTRIM(source_name)) LIKE '%:' || LOWER(fph.region)
+						)
 					WHEN 'fanout' THEN fp.success_count > 0
 						AND fp.last_success_at >= NOW() - INTERVAL '20 minutes'
 						AND (
-							(fph.success_count = 0 AND NOT source_choice.region_affine)
+							(fph.success_count = 0 AND NOT EXISTS (
+							SELECT 1
+							FROM unnest(array_append(COALESCE(fp.sources, ARRAY[]::text[]), fp.source)) source_name
+							WHERE LOWER(BTRIM(source_name)) = 'iplocate:' || LOWER(fph.region)
+							   OR LOWER(BTRIM(source_name)) LIKE '%:' || LOWER(fph.region)
+						))
 							OR (
 								fph.success_count > 0 AND fph.status <> 'active'
 								AND fp.last_success_at > COALESCE(fph.last_checked_at, 'epoch'::timestamp)
@@ -2132,13 +2113,47 @@ func (s *Store) ClaimFreeProxiesDueForCheckWithRegionLimits(ctx context.Context,
 					WHEN 'keepalive' THEN fph.success_count > 0
 					ELSE TRUE
 				  END
-			), source_summary AS (
-				SELECT COUNT(DISTINCT source) AS source_count
-				FROM proxy_ranked
-				WHERE proxy_rank = 1
-			), ranked AS (
+			), with_source AS (
+				-- Resolved after a proxy is down to one region. Doing it for every
+				-- region takes most of the claim's time.
 				SELECT
 					proxy_ranked.*,
+					source_choice.source,
+					fp.protocol,
+					(
+						LEAST(1.0, GREATEST(0.0,
+							(COALESCE(source_stats.success_count, 0) + 1.0) /
+							(COALESCE(source_stats.success_count, 0) + COALESCE(source_stats.failure_count, 0) + 2.0)
+						)) +
+						LEAST(1.0, GREATEST(0.0, COALESCE(source_stats.success_ewma, 0.5)))
+					) / 2.0 AS source_yield_score
+				FROM proxy_ranked
+				JOIN free_proxies fp ON fp.id = proxy_ranked.proxy_id
+				CROSS JOIN LATERAL (
+					SELECT
+						COALESCE((
+							SELECT BTRIM(source_name)
+							FROM unnest(array_append(COALESCE(fp.sources, ARRAY[]::text[]), fp.source)) source_name
+							WHERE BTRIM(source_name) <> ''
+							ORDER BY
+								CASE WHEN LOWER(BTRIM(source_name)) = 'iplocate:' || LOWER(proxy_ranked.region)
+								       OR LOWER(BTRIM(source_name)) LIKE '%:' || LOWER(proxy_ranked.region)
+									THEN 0 ELSE 1 END,
+								BTRIM(source_name)
+							LIMIT 1
+						), fp.source) AS source
+				) source_choice
+				LEFT JOIN free_proxy_source_health_stats source_stats
+				  ON source_stats.region = proxy_ranked.region
+				 AND source_stats.source = source_choice.source
+				 AND source_stats.protocol = fp.protocol
+				WHERE proxy_ranked.proxy_rank = 1
+			), source_summary AS (
+				SELECT COUNT(DISTINCT source) AS source_count
+				FROM with_source
+			), ranked AS (
+				SELECT
+					with_source.*,
 					source_summary.source_count,
 					ROW_NUMBER() OVER (
 						PARTITION BY source
@@ -2157,9 +2172,8 @@ func (s *Store) ClaimFreeProxiesDueForCheckWithRegionLimits(ctx context.Context,
 							score DESC,
 							hourly_order
 					) AS group_rank
-				FROM proxy_ranked
+				FROM with_source
 				CROSS JOIN source_summary
-				WHERE proxy_rank = 1
 			), region_ranked AS (
 				SELECT
 					ranked.*,
@@ -2392,6 +2406,27 @@ func (s *Store) RecordFreeProxySuccessContext(ctx context.Context, proxyURL stri
 			updated_at = NOW()
 		WHERE fp.id IN (SELECT proxy_id FROM updated_health)`, proxyURL, region, latencyMs)
 	if err != nil {
+		return err
+	}
+	// A working exit is worth another try where it only failed to connect.
+	// Refusals by Vinted keep their full backoff.
+	if _, err := s.db.ExecContext(ctx, `
+		WITH retry AS (
+			SELECT fph.id
+			FROM free_proxy_health fph
+			JOIN free_proxies fp ON fp.id = fph.proxy_id
+			WHERE fp.proxy_url = $1
+			  AND fph.region <> $2
+			  AND fph.status IN ('cooldown', 'dead')
+			  AND fph.last_error_code IN ('connect', 'timeout', 'tls', 'transport', 'proxy_handshake')
+			  AND fph.next_check_at > fph.last_checked_at + INTERVAL '15 minutes'
+			FOR UPDATE OF fph SKIP LOCKED
+		)
+		UPDATE free_proxy_health fph
+		SET next_check_at = fph.last_checked_at + INTERVAL '15 minutes',
+			updated_at = NOW()
+		FROM retry
+		WHERE fph.id = retry.id`, proxyURL, region); err != nil {
 		return err
 	}
 	return s.recordFreeProxySourceOutcomeContext(ctx, proxyURL, region, true)

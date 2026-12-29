@@ -101,7 +101,7 @@ func TestFreeProxyMaintainerBuildsReserveWithLargeColdInventory(t *testing.T) {
 	if err != nil || len(candidates) != 10 {
 		t.Fatalf("claim = %d, %v", len(candidates), err)
 	}
-	stats := validateFreeProxyWaveWithValidator(ctx, store, candidates, time.Second, 2500, 3, 30, 4,
+	stats := validateFreeProxyWaveWithValidator(ctx, store, candidates, time.Second, 2500, 3, 30, 4, 4,
 		func(ctx context.Context, proxyURL, _ string, _ int) (scraper.FreeProxyValidationResult, error) {
 			for n := 1; n <= 18; n++ {
 				if strings.Contains(proxyURL, fmt.Sprintf("-%d.invalid:", n)) {
@@ -127,7 +127,7 @@ func TestFreeProxyMaintainerBuildsReserveWithLargeColdInventory(t *testing.T) {
 	}
 	canceledCtx, cancelWave := context.WithCancel(ctx)
 	cancelWave()
-	stats = validateFreeProxyWaveWithValidator(canceledCtx, store, candidates, time.Second, 2500, 3, 30, 4, nil)
+	stats = validateFreeProxyWaveWithValidator(canceledCtx, store, candidates, time.Second, 2500, 3, 30, 4, 4, nil)
 	if stats.Canceled != 10 || stats.Checked != 0 || stats.PersistenceFailed != 0 {
 		t.Fatalf("canceled wave = %+v", stats)
 	}
