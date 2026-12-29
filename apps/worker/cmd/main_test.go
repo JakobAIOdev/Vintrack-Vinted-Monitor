@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -163,6 +164,7 @@ func TestValidateFreeProxyWaveDoesNotWaitForStuckValidator(t *testing.T) {
 			3,
 			30,
 			1,
+			1,
 			func(context.Context, string, string, int) (scraper.FreeProxyValidationResult, error) {
 				<-validatorRelease
 				return scraper.FreeProxyValidationResult{}, nil
@@ -179,6 +181,29 @@ func TestValidateFreeProxyWaveDoesNotWaitForStuckValidator(t *testing.T) {
 		t.Fatal("validation wave stayed blocked after its context expired")
 	}
 	close(validatorRelease)
+}
+
+func TestValidateFreeProxyWaveKeepsLargeWavesWithinTheConcurrency(t *testing.T) {
+	candidates := make([]database.FreeProxyCandidate, 40)
+	for index := range candidates {
+		candidates[index].Region = []string{"de", "fr", "it", "pl"}[index%4]
+	}
+	var running, peak atomic.Int32
+	stats := validateFreeProxyWaveWithValidator(
+		context.Background(), discardValidationStore{}, candidates, time.Second, 2500, 3, 30, 5, 8,
+		func(context.Context, string, string, int) (scraper.FreeProxyValidationResult, error) {
+			current := running.Add(1)
+			defer running.Add(-1)
+			for previous := peak.Load(); current > previous && !peak.CompareAndSwap(previous, current); {
+				previous = peak.Load()
+			}
+			time.Sleep(5 * time.Millisecond)
+			return scraper.FreeProxyValidationResult{}, nil
+		},
+	)
+	if stats.Checked != len(candidates) || peak.Load() > 8 {
+		t.Fatalf("checked %d with up to %d at once, want 40 with at most 8", stats.Checked, peak.Load())
+	}
 }
 
 func TestInterleaveFreeProxyCandidates(t *testing.T) {

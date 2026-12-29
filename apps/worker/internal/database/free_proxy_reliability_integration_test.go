@@ -245,3 +245,37 @@ func TestFreeProxyThatStoppedWorkingMakesRoomForUntestedOnes(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkingFreeProxyIsRetriedInRegionsWhereItOnlyTimedOut(t *testing.T) {
+	store, ctx, source := freeProxyReliabilityStore(t)
+	proxyURL := seedReliabilityProxy(t, store, ctx, source, "returning", "pending", 1)
+	if _, err := store.db.ExecContext(ctx, `
+		INSERT INTO free_proxy_health (proxy_id, region, status, failure_streak, last_error_code, last_checked_at, next_check_at)
+		SELECT id, region, 'dead', 5, code, NOW() - checked, NOW() + INTERVAL '5 hours'
+		FROM free_proxies, (VALUES
+			('sqltimeout', 'timeout', INTERVAL '1 hour'),
+			('sqljustnow', 'timeout', INTERVAL '1 minute'),
+			('sqldenied', 'vinted_403', INTERVAL '1 hour')
+		) other(region, code, checked)
+		WHERE proxy_url = $1`, proxyURL); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordFreeProxySuccessContext(ctx, proxyURL, "sqlrely", 200); err != nil {
+		t.Fatal(err)
+	}
+	for region, wantDue := range map[string]bool{"sqltimeout": true, "sqljustnow": false, "sqldenied": false} {
+		var minutes float64
+		if err := store.db.QueryRowContext(ctx, `
+			SELECT (EXTRACT(EPOCH FROM next_check_at - NOW()) / 60)::float8 FROM free_proxy_health
+			WHERE region = $2 AND proxy_id = (SELECT id FROM free_proxies WHERE proxy_url = $1)`, proxyURL, region).Scan(&minutes); err != nil {
+			t.Fatal(err)
+		}
+		if (minutes <= 0) != wantDue || (region == "sqljustnow" && minutes > 15) || (region == "sqldenied" && minutes < 290) {
+			t.Fatalf("%s is due in %.0f minutes", region, minutes)
+		}
+	}
+	candidates, err := store.ClaimFreeProxiesDueForCheck(ctx, []string{"sqltimeout", "sqljustnow", "sqldenied"}, 5, true)
+	if err != nil || len(candidates) != 1 || candidates[0].Region != "sqltimeout" {
+		t.Fatalf("claimed %+v, %v, want the region that timed out", candidates, err)
+	}
+}

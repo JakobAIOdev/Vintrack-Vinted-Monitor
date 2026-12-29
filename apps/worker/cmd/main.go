@@ -64,6 +64,9 @@ const (
 	freeProxyImportTimeout     = 2 * time.Minute
 	freeProxySourceTimeout     = 15 * time.Second
 	freeProxyWriteTimeout      = 5 * time.Second
+	// Validators idle while the next wave is selected. A wave that is larger
+	// than the number of concurrent checks keeps them busy for longer.
+	freeProxyWaveDepth         = 2
 	freeProxyDegradationKey    = "free_proxy_degradation_reason"
 	freeProxyEgressLimitedCode = "host_egress_limited"
 )
@@ -960,8 +963,8 @@ func checkFreeProxies(ctx context.Context, store *database.Store) {
 		}
 
 		recoverySlots, keepaliveSlots, idleSlots := freeProxyWaveSlotsForRegions(
-			concurrency,
-			perRegionConcurrency,
+			concurrency*freeProxyWaveDepth,
+			perRegionConcurrency*freeProxyWaveDepth,
 			[3][]string{usedRecoveryRegions, usedKeepaliveRegions, idleRegions},
 		)
 		regionBatches := make([][]database.FreeProxyCandidate, 0, 3)
@@ -973,7 +976,7 @@ func checkFreeProxies(ctx context.Context, store *database.Store) {
 			regionLimits := make(map[string]int, len(groupRegions))
 			for _, region := range groupRegions {
 				groupBudget += remainingByRegion[region]
-				regionLimits[region] = min(remainingByRegion[region], freeProxyRegionConcurrency(region, perRegionConcurrency, time.Now()))
+				regionLimits[region] = min(remainingByRegion[region], freeProxyRegionConcurrency(region, perRegionConcurrency*freeProxyWaveDepth, time.Now()))
 			}
 			limit = min(limit, groupBudget)
 			candidates, claimErr := store.ClaimFreeProxiesDueForCheckWithRegionLimits(
@@ -1030,6 +1033,7 @@ func checkFreeProxies(ctx context.Context, store *database.Store) {
 			threshold,
 			quarantineMinutes,
 			perRegionConcurrency,
+			concurrency,
 		)
 		waves++
 		total.add(wave)
@@ -1505,6 +1509,7 @@ func validateFreeProxyWave(
 	failureThreshold int,
 	quarantineMinutes int,
 	perRegionConcurrency int,
+	concurrency int,
 ) freeProxyWaveStats {
 	return validateFreeProxyWaveWithValidator(
 		ctx,
@@ -1515,6 +1520,7 @@ func validateFreeProxyWave(
 		failureThreshold,
 		quarantineMinutes,
 		perRegionConcurrency,
+		concurrency,
 		scraper.ValidateFreeProxy,
 	)
 }
@@ -1535,6 +1541,7 @@ func validateFreeProxyWaveWithValidator(
 	failureThreshold int,
 	quarantineMinutes int,
 	perRegionConcurrency int,
+	concurrency int,
 	validator freeProxyValidator,
 ) (stats freeProxyWaveStats) {
 	stats = freeProxyWaveStats{
@@ -1572,6 +1579,7 @@ func validateFreeProxyWaveWithValidator(
 		}
 	}
 
+	waveSlots := make(chan struct{}, max(1, concurrency))
 	launched := 0
 	for _, candidate := range candidates {
 		candidate := candidate
@@ -1587,6 +1595,13 @@ func validateFreeProxyWaveWithValidator(
 			select {
 			case regionSlot <- struct{}{}:
 				defer func() { <-regionSlot }()
+			case <-ctx.Done():
+				outcome.canceled = true
+				return
+			}
+			select {
+			case waveSlots <- struct{}{}:
+				defer func() { <-waveSlots }()
 			case <-ctx.Done():
 				outcome.canceled = true
 				return

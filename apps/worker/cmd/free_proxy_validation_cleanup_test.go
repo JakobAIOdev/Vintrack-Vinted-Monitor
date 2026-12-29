@@ -47,7 +47,7 @@ func TestFreeProxyWaveReleasesCanceledChecksWithoutRecordingFailures(t *testing.
 			store := &canceledValidationStore{}
 			stats := validateFreeProxyWaveWithValidator(ctx, store, []database.FreeProxyCandidate{
 				{ProxyURL: "http://cancel.invalid:80", Region: "uk", ClaimedUntil: time.Now().Add(time.Minute)},
-			}, time.Second, 2500, 3, 30, 1,
+			}, time.Second, 2500, 3, 30, 1, 1,
 				func(context.Context, string, string, int) (scraper.FreeProxyValidationResult, error) {
 					cancel()
 					return scraper.FreeProxyValidationResult{}, context.Canceled
@@ -63,8 +63,23 @@ func TestFreeProxyWaveReportsClaimCleanupFailure(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	store := &canceledValidationStore{cleanupErr: errors.New("synthetic unavailable database")}
-	stats := validateFreeProxyWaveWithValidator(ctx, store, []database.FreeProxyCandidate{{Region: "uk"}}, time.Second, 2500, 3, 30, 1, nil)
+	stats := validateFreeProxyWaveWithValidator(ctx, store, []database.FreeProxyCandidate{{Region: "uk"}}, time.Second, 2500, 3, 30, 1, 1, nil)
 	if stats.PersistenceFailed != 1 || stats.Canceled != 1 {
 		t.Fatalf("claim cleanup failure was hidden: %+v", stats)
 	}
+}
+
+type discardValidationStore struct{}
+
+func (discardValidationStore) RecordFreeProxySuccessContext(context.Context, string, string, int) error {
+	return nil
+}
+func (discardValidationStore) RecordFreeProxyFailureStageContext(context.Context, string, string, int, string, string, string, int, int) error {
+	return nil
+}
+func (discardValidationStore) RecordFreeProxyInfrastructureFailureContext(context.Context, string, string, int, string, string, string) error {
+	return nil
+}
+func (discardValidationStore) ReleaseFreeProxyCheckClaimsContext(context.Context, []database.FreeProxyCandidate) error {
+	return nil
 }
