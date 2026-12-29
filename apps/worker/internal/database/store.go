@@ -2692,8 +2692,9 @@ func (s *Store) RecordFreeProxyFailureStageContext(
 		// endpoint fails in a second region inside a short correlation window,
 		// with no recent successful traffic through another mature region.
 		// Otherwise two slow regional edges can empty every healthy pool.
+		// A proxy that keeps failing everywhere needs no second region.
 		if queryErr := s.db.QueryRowContext(ctx, `
-			SELECT EXISTS (
+			SELECT (EXISTS (
 				SELECT 1
 				FROM free_proxy_health other
 				JOIN free_proxies fp ON fp.id = other.proxy_id
@@ -2701,7 +2702,10 @@ func (s *Store) RecordFreeProxyFailureStageContext(
 				  AND other.region <> $2
 				  AND other.last_failure_at >= NOW() - INTERVAL '15 minutes'
 				  AND other.last_error_code IN ('connect', 'timeout', 'tls', 'transport', 'proxy_handshake')
-			) AND NOT EXISTS (
+			) OR EXISTS (
+				SELECT 1 FROM free_proxies
+				WHERE proxy_url = $1 AND failure_count >= 5
+			)) AND NOT EXISTS (
 				SELECT 1
 				FROM free_proxy_health healthy
 				JOIN free_proxies fp ON fp.id = healthy.proxy_id
@@ -2766,15 +2770,22 @@ func (s *Store) RecordFreeProxyFailureStageContext(
 			last_error_stage = NULLIF($10, ''),
 			check_claimed_until = NULL,
 			quarantined_until = CASE
-				WHEN $9 AND fp.success_count > 0
-					THEN NOW() + INTERVAL '15 minutes'
+				-- failure_count restarts with every success. A proxy that worked
+				-- once must not take the place of untested ones forever.
+				WHEN $9 AND fp.success_count > 0 THEN NOW() + CASE
+					WHEN fp.failure_count + 1 < 5 THEN INTERVAL '15 minutes'
+					WHEN fp.failure_count + 1 < 10 THEN INTERVAL '1 hour'
+					WHEN fp.failure_count + 1 < 20 THEN INTERVAL '3 hours'
+					ELSE INTERVAL '12 hours'
+				END
 				WHEN $9 AND fp.success_count = 0 THEN GREATEST(
 					COALESCE(fp.quarantined_until, NOW()),
 					NOW() + CASE
 						WHEN fp.failure_count + 1 = 1 THEN INTERVAL '5 minutes'
 						WHEN fp.failure_count + 1 = 2 THEN INTERVAL '30 minutes'
 						WHEN fp.failure_count + 1 = 3 THEN INTERVAL '2 hours'
-						ELSE INTERVAL '6 hours'
+						WHEN fp.failure_count + 1 < 8 THEN INTERVAL '6 hours'
+						ELSE INTERVAL '24 hours'
 					END
 				)
 				ELSE fp.quarantined_until

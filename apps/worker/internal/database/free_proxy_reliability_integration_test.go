@@ -200,3 +200,48 @@ func TestFreeProxyRegionalFailuresPreserveRecentlyWorkingRegions(t *testing.T) {
 		t.Fatalf("correlated failure with no fresh success escaped quarantine: %v, %v", healthy, err)
 	}
 }
+
+func TestFreeProxyThatStoppedWorkingMakesRoomForUntestedOnes(t *testing.T) {
+	store, ctx, source := freeProxyReliabilityStore(t)
+	tests := []struct {
+		name          string
+		successes     int
+		failures      int
+		wantMinutes   float64
+		otherRegionUp bool
+	}{
+		{name: "proven-first", successes: 2, failures: 0, wantMinutes: 0},
+		{name: "proven-some", successes: 2, failures: 5, wantMinutes: 60},
+		{name: "proven-many", successes: 2, failures: 12, wantMinutes: 180},
+		{name: "proven-dead", successes: 2, failures: 600, wantMinutes: 720},
+		{name: "never-dead", successes: 0, failures: 9, wantMinutes: 1440},
+		{name: "works-elsewhere", successes: 2, failures: 600, otherRegionUp: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			proxyURL := seedReliabilityProxy(t, store, ctx, source, test.name, "pending", test.successes)
+			if _, err := store.db.ExecContext(ctx, `UPDATE free_proxies SET failure_count=$2 WHERE proxy_url=$1`, proxyURL, test.failures); err != nil {
+				t.Fatal(err)
+			}
+			if test.otherRegionUp {
+				if _, err := store.db.ExecContext(ctx, `
+					INSERT INTO free_proxy_health (proxy_id, region, status, success_streak, success_count, last_success_at)
+					SELECT id, 'sqlother', 'active', 3, 3, NOW() FROM free_proxies WHERE proxy_url=$1`, proxyURL); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := store.RecordFreeProxyFailureStageContext(ctx, proxyURL, "sqlrely", 0, "timeout", "timeout", "warmup", 3, 30); err != nil {
+				t.Fatal(err)
+			}
+			var minutes float64
+			if err := store.db.QueryRowContext(ctx, `
+				SELECT COALESCE(EXTRACT(EPOCH FROM quarantined_until - NOW()) / 60, 0)::float8
+				FROM free_proxies WHERE proxy_url=$1`, proxyURL).Scan(&minutes); err != nil {
+				t.Fatal(err)
+			}
+			if minutes < test.wantMinutes-1 || minutes > test.wantMinutes+1 {
+				t.Fatalf("set aside for %.1f minutes, want %.0f", minutes, test.wantMinutes)
+			}
+		})
+	}
+}
