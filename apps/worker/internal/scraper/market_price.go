@@ -253,7 +253,7 @@ func (e *Engine) applyMarketPrice(item *model.Item, monitor model.Monitor, vinte
 	item.MarketEstimate = &model.MarketEstimate{
 		MedianMinor: estimate.MedianMinor, P25Minor: estimate.P25Minor, P75Minor: estimate.P75Minor,
 		SampleSize: estimate.SampleSize, Confidence: estimate.Confidence,
-		Deal:        market.IsDeal(listing.PriceMinor, currency, estimate),
+		Deal:        market.IsDeal(listing.PriceMinor, currency, estimate) && e.market.index.NewDeal(monitor.Region, listing),
 		Comparables: estimate.Examples,
 	}
 }

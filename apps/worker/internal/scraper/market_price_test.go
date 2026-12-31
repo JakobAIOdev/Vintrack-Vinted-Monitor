@@ -352,3 +352,23 @@ func TestLateEstimateUsesWhatTheLookupFound(t *testing.T) {
 		t.Fatalf("late estimate = %+v, %v", item.MarketEstimate, found)
 	}
 }
+
+func TestRepostedOfferIsNoSecondDeal(t *testing.T) {
+	engine := marketTestEngine("de")
+	engine.observeMarketPage(model.Monitor{ID: 1, Region: "de"}, marketTestPage(12, "100.0"), time.Now())
+	// The price limit keeps the monitor's own finds out of the known offers.
+	monitor := model.Monitor{ID: 2, Region: "de", PriceMax: intPointer(80), MarketSignalsEnabled: true}
+	for _, tc := range []struct {
+		id     int64
+		seller int64
+		want   bool
+	}{{1000, 7, true}, {1001, 7, false}, {1002, 8, true}, {1000, 7, true}} {
+		offer := marketTestItem(tc.id, "70.0", "Nike Dunk Low")
+		offer.User.ID = tc.seller
+		item := model.Item{}
+		engine.applyMarketPrice(&item, monitor, offer)
+		if item.MarketEstimate == nil || item.Deal != tc.want {
+			t.Errorf("listing %d of account %d: %+v, want deal = %v", tc.id, tc.seller, item.MarketEstimate, tc.want)
+		}
+	}
+}

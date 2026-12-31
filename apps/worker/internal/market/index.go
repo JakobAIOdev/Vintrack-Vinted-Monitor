@@ -26,12 +26,15 @@ const (
 	minSimilarityNoBrand = 0.55 // listings without any brand to anchor them
 	rareWordDocuments    = 2
 	maxComparables       = 30
-	maxSameProduct       = 80 // more are welcome when they name the same product
-	minComparables       = 8
-	minSameColor         = 15
-	minSameProduct       = 6 // fewer are enough when they name the same product
-	maxPerSeller         = 2
-	exampleCount         = 4
+	// maxSameProduct is far higher for offers that name the same product. The
+	// most similar titles alone are no fair sample: a bare "PlayStation 5" is
+	// typical of bait, while honest sellers describe what they sell.
+	maxSameProduct = 400
+	minComparables = 8
+	minSameColor   = 15
+	minSameProduct = 6 // fewer are enough when they name the same product
+	maxPerSeller   = 2
+	exampleCount   = 4
 
 	// otherThingShare: below a tenth of the usual price an offer is a case, a
 	// part or a placeholder price, whatever language its title is in.
@@ -133,7 +136,8 @@ type regionIndex struct {
 	wordings map[string]*wordingUse
 	// common holds the words that name no product, see countCommonWords.
 	common    map[string]struct{}
-	uncounted int // listings added since
+	uncounted int           // listings added since
+	deals     []postedOffer // see NewDeal
 }
 
 func NewIndex() *Index {
